@@ -190,3 +190,18 @@ def wait_for(name: str, timeout: float = 3.0):
                 return dev
         time.sleep(0.05)
     return None
+
+
+def select_devices(wanted: list, include_test: bool = False) -> list:
+    """Los ratones de `settings.devices` ({name, phys}) que existen ahora. phys vacío = cualquiera
+    con ese nombre. Nunca devuelve un ratón que no esté pedido (CLAUDE.md: solo el elegido)."""
+    chosen = []
+    for dev in physical_mice(include_test):
+        for w in wanted or []:
+            if not isinstance(w, dict) or w.get("name") != dev.name:
+                continue
+            if w.get("phys") and w["phys"] != dev.phys:
+                continue
+            chosen.append(dev)
+            break
+    return chosen
