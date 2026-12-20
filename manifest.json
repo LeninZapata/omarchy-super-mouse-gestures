@@ -7,10 +7,19 @@
   "license": "MIT",
   "description": "Hold the right mouse button, draw a gesture anywhere on the desktop and run an action: per-app rules win over global ones, and a plain right click still opens the menu",
   "kinds": [
-    "service"
+    "service",
+    "bar-widget"
   ],
   "keepLoaded": true,
   "entryPoints": {
-    "service": "Service.qml"
+    "service": "Service.qml",
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Super Mouse Gestures",
+    "description": "Turn mouse gestures on and off",
+    "category": "System",
+    "allowMultiple": false,
+    "defaultSection": "right"
   }
 }

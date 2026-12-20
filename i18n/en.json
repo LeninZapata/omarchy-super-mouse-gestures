@@ -4,5 +4,8 @@
   "notify.mouseMissing": "Mouse gestures are off: the chosen mouse is not connected.",
   "notify.mouseLost": "Mouse gestures are off: the mouse was disconnected.",
   "notify.stopped": "Mouse gestures turned off.",
-  "notify.crashed": "Mouse gestures stopped after an error. The mouse works as usual. Details in engine.log."
+  "notify.crashed": "Mouse gestures stopped after an error. The mouse works as usual. Details in engine.log.",
+  "bar.tooltipOn": "Mouse gestures: on — click to turn off",
+  "bar.tooltipOff": "Mouse gestures: off — click to turn on",
+  "notify.shortcutConflict": "The emergency shortcut is already used by another binding; it was not set:"
 }

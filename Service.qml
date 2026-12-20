@@ -1,8 +1,10 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Hyprland
 import qs.Commons as Commons
 import "Settings.js" as Settings
+import "Shortcut.js" as Shortcut
 
 // Servicio del plugin: vive mientras el shell corre (keepLoaded). Es el dueño del proceso del
 // motor (engine/main.py) y de settings.json (DATOS.md). El motor es su proceso hijo: si el
@@ -41,7 +43,11 @@ Item {
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
-  Component.onDestruction: shuttingDown = true
+  Component.onDestruction: {
+    shuttingDown = true
+    // El atajo se suelta con el plugin: sin servicio no hay motor que apagar.
+    if (appliedShortcuts.length > 0) Quickshell.execDetached(["hyprctl", "eval", Shortcut.releaseLua(appliedShortcuts)])
+  }
 
   // ----------------------------------------------------------------- ajustes
   Process {
@@ -73,7 +79,9 @@ Item {
     // Archivo roto: valores por defecto (motor apagado) y no se pisa hasta el próximo cambio.
     settingsBroken = parsed === null
     settings = Settings.normalize(parsed)
+    var first = !settingsLoaded
     settingsLoaded = true
+    if (first || Shortcut.normChord(settings.emergencyShortcut) !== (appliedShortcuts[0] || null)) applyShortcut()
     reconcile()
   }
 
@@ -166,6 +174,40 @@ Item {
     }
   }
 
+  // ------------------------------------------------------- atajo de emergencia
+  property var appliedShortcuts: []
+  property string shortcutConflict: ""
+
+  function applyShortcut() { bindsProc.exec(["hyprctl", "binds", "-j"]) }
+
+  Process {
+    id: bindsProc
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var s = Shortcut.shortcutLua(root.settings.emergencyShortcut, root.appliedShortcuts, Shortcut.bindOwners(text))
+        root.appliedShortcuts = s.applied
+        if (s.conflict && s.conflict !== root.shortcutConflict) root.notify("notify.shortcutConflict", s.conflict)
+        root.shortcutConflict = s.conflict
+        if (s.lua.length > 0) Quickshell.execDetached(["hyprctl", "eval", s.lua])
+        if (s.retry) shortcutRetry.restart()
+      }
+    }
+  }
+  Timer { id: shortcutRetry; interval: 3000; onTriggered: if (root.settingsLoaded) root.applyShortcut() }
+
+  Connections {
+    target: Hyprland
+    // Una recarga de Hyprland borra lo puesto en caliente: se vuelve a registrar.
+    function onRawEvent(event) {
+      if (event && event.name === "configreloaded") reloadTimer.restart()
+    }
+  }
+  Timer {
+    id: reloadTimer
+    interval: 300
+    onTriggered: if (root.settingsLoaded) { root.appliedShortcuts = []; root.applyShortcut() }
+  }
+
   // ------------------------------------------------------------------ avisos
   function notify(key, detail) {
     lastNotice = key
@@ -175,6 +217,11 @@ Item {
   }
 
   function log(msg) { Quickshell.execDetached(["logger", "-t", "super-mouse-gestures", msg]) }
+
+  // Clic en el icono de la barra (BarWidget.qml).
+  function toggleFromBar() {
+    if (settingsLoaded) saveEnabled(!settings.enabled)
+  }
 
   // --------------------------------------------------------------------- IPC
   // omarchy-shell leninzapata.super-mouse-gestures <fn> — también la puerta de las autopruebas.
@@ -193,6 +240,8 @@ Item {
         ready: root.engineReady,
         lastError: root.lastError,
         lastNotice: root.lastNotice,
+        shortcut: root.appliedShortcuts,
+        shortcutConflict: root.shortcutConflict,
         lastEvent: root.lastEvent,
         language: Commons.I18n.language,
         name: strings.t("plugin.name")
