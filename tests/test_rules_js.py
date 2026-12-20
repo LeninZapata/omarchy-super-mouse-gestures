@@ -10,7 +10,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = r"""
 const fs = require('fs'), a = require('assert');
 const R = new Function(fs.readFileSync(process.argv[1], 'utf8').replace('.pragma library', '') +
-  ';return {parse, serialize, arrows, appLabel, groups, flat, withEnabled, withoutRule, fingerprint}')();
+  ';return {parse, serialize, arrows, appLabel, groups, flat, withEnabled, withoutRule, fingerprint,' +
+  'BUILTINS, appPattern, isSequence, chord, draftOf, conflict, check, ruleFromDraft, withRule}')();
 
 const text = JSON.stringify({
   version: 1, extra: {keep: true},
@@ -65,6 +66,33 @@ a.equal(del.rules.length, 4);
 a.equal(del.rules[1].action.argv[0], 'notify-send');
 a.deepEqual(del.extra, {keep: true});
 a.ok(R.serialize(del).endsWith('}\n'));
+
+// editor (C4)
+a.equal(R.appPattern('com.mitchellh.ghostty'), '^com\\.mitchellh\\.ghostty$');
+a.equal(R.appLabel(R.appPattern('com.mitchellh.ghostty')), 'com.mitchellh.ghostty');
+a.ok(R.isSequence('U9') && !R.isSequence('UU') && !R.isSequence('X') && !R.isSequence(''));
+a.equal(R.chord(['SHIFT', 'CTRL'], 'TAB'), 'CTRL + SHIFT + TAB');
+a.equal(R.chord([], 'F5'), 'F5');
+a.equal(R.chord(['CTRL'], 'a;b'), '', 'unsafe key names are refused');
+a.deepEqual(R.draftOf(p.doc.rules[1]), {sequence: 'DR', app: '^google-chrome$', kind: 'shortcut', value: 'CTRL + W'});
+const d0 = {sequence: 'DR', app: '^google-chrome$', kind: 'shortcut', value: 'CTRL + T'};
+a.equal(R.check(p.doc, d0, -1), 'duplicate');
+a.equal(R.check(p.doc, d0, 1), '', 'editing itself is not a duplicate');
+a.equal(R.check(p.doc, Object.assign({}, d0, {app: null}), -1), '', 'same sequence, other app');
+a.equal(R.check(p.doc, Object.assign({}, d0, {sequence: ''}), -1), 'noSequence');
+a.equal(R.check(p.doc, {sequence: 'U', app: null, kind: 'builtin', value: 'nope'}, -1), 'noAction');
+a.equal(R.check(p.doc, {sequence: 'L', app: null, kind: 'builtin', value: 'window.minimize'}, -1), 'duplicate', 'a disabled rule still counts');
+// editar: conserva campos; label fuera solo si cambia la acción
+const same = R.ruleFromDraft(p.doc.rules[1], Object.assign({}, R.draftOf(p.doc.rules[1]), {sequence: '9'}));
+a.equal(same.label, 'Close tab'); a.equal(same.note, 'mine'); a.equal(same.sequence, '9');
+const changed = R.ruleFromDraft(p.doc.rules[1], d0);
+a.equal(changed.label, undefined); a.deepEqual(changed.action, {shortcut: 'CTRL + T'}); a.equal(changed.note, 'mine');
+const fresh = R.ruleFromDraft(null, {sequence: 'U', app: null, kind: 'builtin', value: 'workspace.next'});
+a.deepEqual(fresh, {sequence: 'U', app: null, action: {builtin: 'workspace.next'}});
+a.equal(R.withRule(p.doc, -1, '', fresh).rules.length, 6);
+a.equal(R.withRule(p.doc, 1, k1, changed).rules[1].action.shortcut, 'CTRL + T');
+a.equal(R.withRule(p.doc, 1, 'stale', changed), null);
+console.log(JSON.stringify(R.BUILTINS));
 """
 
 
@@ -74,6 +102,11 @@ class RulesJs(unittest.TestCase):
         r = subprocess.run(["node", "-e", SCRIPT, os.path.join(ROOT, "Rules.js")],
                            capture_output=True, text=True, timeout=20)
         self.assertEqual(r.returncode, 0, r.stderr)
+        # El catálogo del editor es el del motor.
+        import json, sys
+        sys.path.insert(0, os.path.join(ROOT, "engine"))
+        import rules
+        self.assertEqual(sorted(json.loads(r.stdout.strip().splitlines()[-1])), sorted(rules.BUILTINS))
 
 
 if __name__ == "__main__":

@@ -47,6 +47,10 @@ FloatingWindow {
   readonly property string gesturesError: service ? service.gesturesError : ""
   // Borrar pide dos pasos: el primero arma (el botón cambia a «¿Borrar?»), el segundo borra.
   property int armedDelete: -1
+  // Editor de una regla (RuleEditor.qml) abierto en lugar de la lista.
+  property bool editing: false
+  function openEditor(index) { armedDelete = -1; editing = true; editor.open(index) }
+  function closeEditor() { editing = false; keys.forceActiveFocus() }
   onCurrentRowChanged: armedDelete = -1
 
   function ruleAt(index) {
@@ -107,7 +111,11 @@ FloatingWindow {
   // Enter: lo que abre algo.
   function activateRow() {
     if (!service) return
-    if (currentRow.indexOf("rule:") === 0) { if (armedDelete >= 0) pressDelete(currentRule()) }
+    if (currentRow.indexOf("rule:") === 0) {
+      var v = currentRule()
+      if (armedDelete >= 0) pressDelete(v)
+      else if (v && v.actionKind !== "argv" && v.actionKind !== "unknown") openEditor(v.index)
+    }
     else if (currentRow === "editJson") service.openGestures()
     else if (currentRow === "openLog") service.openLog()
   }
@@ -115,9 +123,9 @@ FloatingWindow {
   function enterOptions() { focusArea = "options"; optCursor = 0 }
   function backToList() { focusArea = "list"; keys.forceActiveFocus() }
 
-  onTabChanged: { focusArea = "list"; optCursor = 0 }
+  onTabChanged: { if (editing) editor.close(); focusArea = "list"; optCursor = 0 }
   onVisibleChanged: {
-    if (!visible) return
+    if (!visible) { if (editing) editor.close(); return }
     tab = "general"
     focusArea = "list"
     optCursor = 0
@@ -148,6 +156,8 @@ FloatingWindow {
     focus: true
 
     Keys.onPressed: function(event) {
+      if (win.editing) return            // el editor se queda con sus teclas; lo demás no hace nada
+      if (event.key === Qt.Key_N && win.tab === "gestures" && win.gesturesError === "") { win.openEditor(-1); event.accepted = true; return }
       var up = event.key === Qt.Key_Up, down = event.key === Qt.Key_Down
       var left = event.key === Qt.Key_Left, right = event.key === Qt.Key_Right
       var enter = event.key === Qt.Key_Return || event.key === Qt.Key_Enter
@@ -249,9 +259,18 @@ FloatingWindow {
         height: parent.height - tabBar.height - footer.height - 2 * Style.space(14)
 
         // ================= pestaña Gestos (la lista de reglas llega en C3)
+        RuleEditor {
+          id: editor
+          anchors.fill: parent
+          visible: win.tab === "gestures" && win.editing
+          win: win
+          service: win.service
+          onClosed: win.closeEditor()
+        }
+
         Flickable {
           anchors.fill: parent
-          visible: win.tab === "gestures"
+          visible: win.tab === "gestures" && !win.editing
           contentHeight: gesturesCol.implicitHeight
           clip: true
           boundsBehavior: Flickable.StopAtBounds
@@ -261,15 +280,34 @@ FloatingWindow {
             width: parent.width
             spacing: Style.space(8)
 
-            Text {
+            Item {
               width: parent.width
-              textFormat: Text.PlainText
-              text: win.gesturesError ? win.t("rules.error." + win.gesturesError) : win.ruleList.length === 0 ? win.t("rules.empty") : win.t("rules.intro")
-              color: win.gesturesError ? Color.urgent : win.mutedFg
-              font.family: win.fontFamily
-              font.pixelSize: Style.font.caption
-              wrapMode: Text.WordWrap
-              bottomPadding: Style.space(4)
+              height: Math.max(introText.implicitHeight, newButton.height) + Style.space(4)
+              Text {
+                id: introText
+                anchors.left: parent.left
+                anchors.right: newButton.left
+                anchors.rightMargin: Style.space(12)
+                anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
+                text: win.gesturesError ? win.t("rules.error." + win.gesturesError) : win.ruleList.length === 0 ? win.t("rules.empty") : win.t("rules.intro")
+                color: win.gesturesError ? Color.urgent : win.mutedFg
+                font.family: win.fontFamily
+                font.pixelSize: Style.font.caption
+                wrapMode: Text.WordWrap
+              }
+              Button {
+                id: newButton
+                objectName: "newRule"
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                text: "+  " + win.t("rules.new")
+                bordered: true
+                enabled: win.gesturesError === ""
+                opacity: enabled ? 1 : 0.45
+                fontFamily: win.fontFamily
+                onClicked: win.openEditor(-1)
+              }
             }
 
             Repeater {
@@ -306,6 +344,14 @@ FloatingWindow {
                       value: ruleCard.modelData.enabled ? "on" : "off"
                       foreground: win.fg; background: win.bg; accent: win.accent; fontFamily: win.fontFamily; fontSize: Style.font.caption
                       onChanged: function(v) { win.toggleRule(ruleCard.modelData, v === "on") }
+                    }
+                    Button {
+                      objectName: "edit-" + ruleCard.modelData.index
+                      visible: ruleCard.modelData.actionKind !== "argv" && ruleCard.modelData.actionKind !== "unknown"
+                      text: win.t("rule.edit")
+                      bordered: true
+                      fontFamily: win.fontFamily
+                      onClicked: win.openEditor(ruleCard.modelData.index)
                     }
                     Button {
                       objectName: "delete-" + ruleCard.modelData.index
@@ -480,14 +526,20 @@ FloatingWindow {
         width: parent.width
         spacing: Style.space(10)
         Repeater {
-          model: win.focusArea === "options"
+          model: win.editing
+            ? (editor.capturing ? [{ keys: "esc", hint: "hint.cancel" }]
+               : [{ keys: "r", hint: "hint.record" }].concat(editor.draft.kind === "shortcut" ? [{ keys: "c", hint: "hint.capture" }] : [])
+                 .concat([{ keys: "enter", hint: "hint.save" }, { keys: "esc", hint: "hint.cancel" }]))
+            : win.focusArea === "options"
             ? (win.tab === "gestures"
                 ? (win.currentRule()
                     ? [{ keys: "↑/↓", hint: "hint.move" }, { keys: "←/→", hint: "hint.onOff" },
-                       { keys: win.armedDelete >= 0 ? "enter" : "del", hint: win.armedDelete >= 0 ? "hint.confirmDelete" : "hint.delete" }, { keys: "esc", hint: "hint.back" }]
+                       { keys: "enter", hint: win.armedDelete >= 0 ? "hint.confirmDelete" : "hint.edit" },
+                       { keys: "del", hint: "hint.delete" }, { keys: "esc", hint: "hint.back" }]
                     : [{ keys: "↑/↓", hint: "hint.move" }, { keys: "enter", hint: "hint.open" }, { keys: "esc", hint: "hint.back" }])
                 : [{ keys: "↑/↓", hint: "hint.move" }, { keys: "←/→", hint: "hint.change" }, { keys: "esc", hint: "hint.back" }])
-            : [{ keys: "enter", hint: "hint.options" }, { keys: "←/→", hint: "hint.switchTab" }, { keys: "esc", hint: "hint.close" }]
+            : [{ keys: "enter", hint: "hint.options" }].concat(win.tab === "gestures" ? [{ keys: "n", hint: "hint.new" }] : [])
+                .concat([{ keys: "←/→", hint: "hint.switchTab" }, { keys: "esc", hint: "hint.close" }])
           delegate: Row {
             required property var modelData
             spacing: Style.space(4)

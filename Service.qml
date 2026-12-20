@@ -201,8 +201,10 @@ Item {
     }
     if (ev.ev === "error") lastError = String(ev.msg || "").slice(0, 300)
     if (ev.ev === "recorded") {
+      var was = recording
       recording = false
-      gestureRecorded(String(ev.seq || ""))
+      recordTimer.stop()
+      if (was && !ev.cancelled) gestureRecorded(String(ev.seq || ""))
     }
     if (ev.ev === "start") escWanted = true
     else if (ev.ev === "end" || ev.ev === "click" || ev.ev === "cancel") escWanted = false
@@ -324,8 +326,32 @@ Item {
   function startRecording() {
     if (!engineProc.running || !engineReady) return false
     recording = true
+    recordTimer.restart()
     Quickshell.execDetached(["kill", "-USR2", String(engineProc.processId)])
     return true
+  }
+
+  // Cancelar «Grabar» (C4): SIGUSR1 sin gesto en curso desarma al motor, que contesta `recorded`
+  // con `cancelled`. Así el siguiente gesto vuelve a ejecutarse en vez de perderse.
+  function cancelRecording() {
+    if (!recording) return
+    recording = false
+    recordTimer.stop()
+    if (engineProc.running) Quickshell.execDetached(["kill", "-USR1", String(engineProc.processId)])
+  }
+
+  // El motor caduca la petición a los 30 s sin decir nada: la ventana deja de esperar a la vez.
+  Timer { id: recordTimer; interval: 30500; onTriggered: root.recording = false }
+
+  // Guardar desde el editor (C4). index -1 = nueva. "" si se guardó; si no, la razón (Rules.check,
+  // o "stale" si la regla cambió en el archivo mientras se editaba, o "file" si el JSON está roto).
+  function saveRule(index, key, draft) {
+    if (gesturesError !== "" || !gesturesDoc) return "file"
+    var why = Rules.check(gesturesDoc, draft, index)
+    if (why) return why
+    var original = index >= 0 ? gesturesDoc.rules[index] : null
+    var next = Rules.withRule(gesturesDoc, index, key, Rules.ruleFromDraft(original, draft))
+    return saveGestures(next) ? "" : "stale"
   }
 
   // ------------------------------------------------- ventana de ajustes (M7)

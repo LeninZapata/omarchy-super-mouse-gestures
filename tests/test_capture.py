@@ -317,6 +317,16 @@ class RecordGesture(EngineHarness):
         evs = [e for e in iter(lambda: self.next_event(0.4), None)]
         self.assertEqual(evs[-1], {"ev": "recorded", "seq": "R"})
 
+    def test_cancel_without_a_gesture_disarms(self):
+        """C4: la ventana cancela «Grabar» (SIGUSR1 sin gesto): el siguiente gesto se ejecuta."""
+        self.proc.send_signal(signal.SIGUSR2)
+        time.sleep(0.1)
+        self.proc.send_signal(signal.SIGUSR1)
+        self.assertEqual(self.next_event(), {"ev": "recorded", "seq": "", "cancelled": True})
+        self.gesture((0, 120))
+        evs = [e["ev"] for e in iter(lambda: self.next_event(0.4), None)]
+        self.assertEqual(evs, ["seq", "end"])
+
 
 class Diagonals(EngineHarness):
     """C3b (M2.T1.S4): con --diagonals, ↗ sale como 9 y una L sigue siendo DR."""

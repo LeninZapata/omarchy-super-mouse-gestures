@@ -112,3 +112,81 @@ function withoutRule(doc, index, key) {
   next.rules.splice(index, 1)
   return next
 }
+
+// ------------------------------------------------------------- editor (C4)
+// Catálogo de acciones `builtin`: LA MISMA lista que BUILTINS de engine/rules.py (lo comprueba
+// tests/test_rules_js.py, para que no diverjan). El nombre visible está en i18n: action.<id>.
+var BUILTINS = ["window.minimize", "workspace.previous", "workspace.next"]
+var MOD_ORDER = ["SUPER", "CTRL", "ALT", "SHIFT"]
+
+// Clase de una ventana → regex exacta, como las que escribe Lenin a mano: ^google-chrome$.
+function appPattern(cls) {
+  return "^" + String(cls).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$"
+}
+
+function isSequence(seq) {
+  return typeof seq === "string" && /^[UDLR9713]{1,10}$/.test(seq) && !/(.)\1/.test(seq)
+}
+
+// Atajo capturado → "CTRL + SHIFT + TAB" (modificadores en el orden del motor). "" si la tecla no
+// es un nombre seguro (va dentro de Lua: solo letras, cifras y _, como KEY_RE del motor).
+function chord(mods, key) {
+  if (typeof key !== "string" || !/^[A-Za-z0-9_]{1,24}$/.test(key)) return ""
+  var m = MOD_ORDER.filter(function(x) { return mods.indexOf(x) >= 0 })
+  return m.concat([key]).join(" + ")
+}
+
+// Borrador del editor: { sequence, app (regex o null), kind ("builtin" | "shortcut"), value }.
+function draftOf(rule) {
+  if (!rule) return { sequence: "", app: null, kind: "builtin", value: "" }
+  var act = actionOf(rule)
+  return {
+    sequence: typeof rule.sequence === "string" ? rule.sequence : "",
+    app: typeof rule.app === "string" ? rule.app : null,
+    kind: act.kind === "shortcut" ? "shortcut" : "builtin",
+    value: act.kind === "shortcut" || act.kind === "builtin" ? act.value : ""
+  }
+}
+
+// Índice de otra regla con la misma secuencia y la misma app (apagada también cuenta); -1 si no.
+function conflict(doc, sequence, app, exceptIndex) {
+  var rules = doc && doc.rules instanceof Array ? doc.rules : []
+  for (var i = 0; i < rules.length; i++) {
+    if (i === exceptIndex || !rules[i] || typeof rules[i] !== "object") continue
+    var a = typeof rules[i].app === "string" ? rules[i].app : null
+    if (rules[i].sequence === sequence && a === app) return i
+  }
+  return -1
+}
+
+// "" si se puede guardar; si no, por qué: noSequence · noAction · duplicate.
+function check(doc, draft, exceptIndex) {
+  if (!isSequence(draft.sequence)) return "noSequence"
+  if (draft.kind === "builtin" ? BUILTINS.indexOf(draft.value) < 0 : chord([], String(draft.value).split(" + ").pop()) === "") return "noAction"
+  if (conflict(doc, draft.sequence, draft.app, exceptIndex) >= 0) return "duplicate"
+  return ""
+}
+
+// La regla que se guarda. Al editar se parte de la original (conserva lo que no se conoce); si la
+// acción cambia, el `label` se quita: el nombre vuelve a salir de la acción (etiqueta automática).
+function ruleFromDraft(original, draft) {
+  var r = original ? copy(original) : {}
+  r.sequence = draft.sequence
+  r.app = draft.app
+  var before = original ? actionOf(original) : { kind: "", value: "" }
+  if (before.kind !== draft.kind || before.value !== draft.value) {
+    r.action = draft.kind === "builtin" ? { builtin: draft.value } : { shortcut: draft.value }
+    delete r.label
+  }
+  return r
+}
+
+// Guardar: index -1 = nueva (al final); si no, reemplaza la regla si sigue siendo la que se editaba.
+function withRule(doc, index, key, rule) {
+  if (!doc || !(doc.rules instanceof Array)) return null
+  var next = copy(doc)
+  if (index < 0) { next.rules.push(rule); return next }
+  if (!matches(doc, index, key)) return null
+  next.rules[index] = rule
+  return next
+}

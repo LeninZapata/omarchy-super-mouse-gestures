@@ -244,11 +244,16 @@ class Capture:
         self.record_until = time.monotonic() + self.RECORD_SECONDS
 
     def abort(self) -> None:
-        """ESC durante el gesto: se abandona sin clic ni acción (el movimiento sigue pasando)."""
+        """SIGUSR1. Durante el gesto (ESC): se abandona sin clic ni acción (el movimiento sigue
+        pasando). Sin gesto en curso y grabando: la ventana canceló «Grabar» (C4); se desarma y se
+        avisa con `recorded` + `cancelled`, así el siguiente gesto vuelve a ejecutarse."""
         if self.state in ("held", "gesture"):
             self.state = "aborted"
             self._stop_points()
             emit("cancel", reason="esc")
+        elif self.recording:
+            self.record_until = 0.0
+            emit("recorded", seq="", cancelled=True)
 
     def _rule(self):
         if not self.rec.valid:
