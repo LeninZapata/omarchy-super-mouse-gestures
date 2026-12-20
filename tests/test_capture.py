@@ -43,14 +43,16 @@ class EngineOnFakeMouse(unittest.TestCase):
             [sys.executable, os.path.join(ROOT, "engine", "main.py"), "--run", "--include-test",
              "--devices-json", wanted, "--move-threshold", "12", "--segment-min", "40",
              "--max-segments", "6", "--dry-action", "--gestures", self.gestures_path(),
-             "--fake-context", json.dumps(self.CONTEXT)],
+             "--fake-context", json.dumps(self.CONTEXT),
+             "--virtual-name", devices.TEST_VIRTUAL_NAME],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         # Un hilo lee stdout: con select sobre un pipe con búfer se pierden líneas ya leídas.
         self.events = queue.Queue()
         threading.Thread(target=self._pump, daemon=True).start()
         first = self.next_event(3.0)
         self.assertEqual(first and first["ev"], "ready", f"engine did not start: {first} {self.stderr()}")
-        virt = devices.wait_for(devices.VIRTUAL_NAME)
+        # Nunca VIRTUAL_NAME: ese es el del motor real de Lenin si está encendido.
+        virt = devices.wait_for(devices.TEST_VIRTUAL_NAME)
         self.assertIsNotNone(virt, "virtual mouse not found")
         self.vfd = os.open(virt.path, os.O_RDONLY | os.O_NONBLOCK)
         devices.grab(self.vfd)
@@ -176,7 +178,7 @@ class EngineOnFakeMouse(unittest.TestCase):
             devices.grab(fd, False)
         finally:
             os.close(fd)
-        self.assertIsNone(devices.wait_for(devices.VIRTUAL_NAME, timeout=0.5), "virtual mouse destroyed")
+        self.assertIsNone(devices.wait_for(devices.TEST_VIRTUAL_NAME, timeout=0.5), "virtual mouse destroyed")
 
     def test_sigterm_mid_gesture_sends_no_click(self):
         self.fake.button(R, True)

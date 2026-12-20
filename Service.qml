@@ -37,6 +37,7 @@ Item {
   property string lastError: ""
   property string lastNotice: ""          // última clave de aviso (para el IPC y las pruebas)
   property var lastEvent: null
+  property int eventCount: 0             // cuenta todos los eventos: deja seguirlos por IPC sin perder ninguno
 
   // Cada línea del motor, ya parseada. La escucha el HUD (corte A6).
   signal engineEvent(var ev)
@@ -144,6 +145,7 @@ Item {
     try { ev = JSON.parse(line) } catch (e) { return }
     if (!ev || typeof ev.ev !== "string") return
     lastEvent = ev
+    eventCount++
     if (ev.ev === "ready") engineReady = true
     else if (ev.ev === "error") lastError = String(ev.msg || "").slice(0, 300)
     engineEvent(ev)
@@ -247,6 +249,7 @@ Item {
         shortcut: root.appliedShortcuts,
         shortcutConflict: root.shortcutConflict,
         lastEvent: root.lastEvent,
+        eventCount: root.eventCount,
         language: Commons.I18n.language,
         name: strings.t("plugin.name")
       })

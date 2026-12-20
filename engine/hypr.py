@@ -5,6 +5,8 @@ import json
 import os
 import socket
 import subprocess
+import sys
+import time
 
 
 def socket_path() -> str:
@@ -13,7 +15,7 @@ def socket_path() -> str:
     return os.path.join(runtime, "hypr", sig, ".socket.sock")
 
 
-def query(command: str, timeout: float = 0.3):
+def query(command: str, timeout: float = 1.0):
     """Una orden de solo lectura con salida JSON (`cursorpos`, `clients`, `monitors`)."""
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
         s.settimeout(timeout)
@@ -57,11 +59,19 @@ def window_at(x: int, y: int, clients: list, monitors: list):
 
 def context_at_cursor() -> dict:
     """Lo que el motor guarda al pulsar el derecho: dónde estaba el cursor y qué ventana había
-    debajo. Si Hyprland no responde, el gesto sigue (solo sin regla por app ni address)."""
-    try:
-        pos = query("cursorpos")
-        win = window_at(pos["x"], pos["y"], query("clients"), query("monitors"))
-    except (OSError, ValueError, KeyError, TypeError):
+    debajo. Si Hyprland no responde, el gesto sigue (solo sin regla por app ni address).
+
+    Se reintenta una vez: en la prueba en vivo (A7) la consulta falló justo después de
+    minimizar, con Hyprland ocupado en la animación. El motivo queda en engine.log."""
+    for attempt in (1, 2):
+        try:
+            pos = query("cursorpos")
+            win = window_at(pos["x"], pos["y"], query("clients"), query("monitors"))
+            break
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            print(time.strftime("%H:%M:%S ") + f"hyprland query failed (attempt {attempt}): "
+                  f"{type(e).__name__}: {e}", file=sys.stderr, flush=True)
+    else:
         return {"x": None, "y": None, "address": "", "class": "", "workspace": ""}
     return {
         "x": pos["x"], "y": pos["y"],

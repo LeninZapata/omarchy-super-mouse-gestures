@@ -199,7 +199,7 @@ def cmd_run(args) -> int:
     fds = {}
     out = None
     try:
-        out = devices.UInputMouse(devices.VIRTUAL_NAME, keys=keys, rels=rels)
+        out = devices.UInputMouse(args.virtual_name, keys=keys, rels=rels)
         for d in chosen:
             fd = os.open(d.path, os.O_RDONLY | os.O_NONBLOCK)
             fds[fd] = d
@@ -268,6 +268,8 @@ def main(argv=None) -> int:
     parser.add_argument("--max-segments", type=int, help="settings.maxSegments")
     parser.add_argument("--dry-action", action="store_true", help="report the action, do not run it")
     parser.add_argument("--gestures", help="path of gestures.json (created with defaults if missing)")
+    # Pruebas: un virtual con otro nombre, para que el test nunca tome el del motor real.
+    parser.add_argument("--virtual-name", default=devices.VIRTUAL_NAME, help=argparse.SUPPRESS)
     parser.add_argument("--fake-context", help=argparse.SUPPRESS)  # pruebas: JSON {x,y,address,class,workspace}
     parser.add_argument("--explain", metavar="SEQ", help="print which rule a sequence runs (with --class)")
     parser.add_argument("--class", dest="window_class", default="", help="window class for --explain")

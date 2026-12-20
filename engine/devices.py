@@ -22,6 +22,7 @@ REL_Y = 0x01
 # Nombre del ratón virtual del motor y del ratón de pruebas: nunca son candidatos.
 VIRTUAL_NAME = "Super Mouse Gestures virtual mouse"
 TEST_NAME = "SMG test mouse"
+TEST_VIRTUAL_NAME = "SMG test virtual"   # el virtual del motor en pruebas (nunca el del real)
 
 
 @dataclass
