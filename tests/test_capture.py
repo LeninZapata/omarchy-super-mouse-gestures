@@ -31,6 +31,7 @@ class EngineOnFakeMouse(unittest.TestCase):
     # La ventana «bajo el cursor» es fija: el resultado no depende del escritorio de Lenin.
     CONTEXT = {"x": 100, "y": 100, "address": "0xtest", "class": "test.app", "workspace": "1"}
     EXTRA = []   # argumentos de más (TrailPoints añade --points)
+    SKIP = {"start"}   # eventos que las pruebas de captura no miran (salvo raw=True)
 
     def gestures_path(self):
         # Reglas por defecto en una carpeta temporal: el gestures.json de Lenin no se toca.
@@ -76,11 +77,16 @@ class EngineOnFakeMouse(unittest.TestCase):
         for line in self.proc.stdout:
             self.events.put(json.loads(line))
 
-    def next_event(self, timeout=1.0):
-        try:
-            return self.events.get(timeout=timeout)
-        except queue.Empty:
-            return None
+    def next_event(self, timeout=1.0, raw=False):
+        end = time.monotonic() + timeout
+        while (left := end - time.monotonic()) > 0:
+            try:
+                ev = self.events.get(timeout=left)
+            except queue.Empty:
+                return None
+            if raw or ev["ev"] not in self.SKIP:
+                return ev
+        return None
 
     def virtual_output(self, quiet=0.25):
         """Todo lo que sacó el virtual hasta que se queda callado; sin SYN."""
@@ -190,23 +196,46 @@ class EngineOnFakeMouse(unittest.TestCase):
 
 
 
+class EscapeCancels(EngineOnFakeMouse):
+    """ESC (B2b, M1.T2.S5): el servicio manda SIGUSR1 mientras dura el gesto."""
+
+    def test_escape_drops_the_gesture_without_click_or_action(self):
+        self.fake.button(R, True)
+        self.drag(dy=120)
+        start = self.next_event(raw=True)
+        self.assertEqual(start["ev"], "start", "the service needs this to arm ESC")
+        self.assertEqual(self.next_event()["seq"], "D")
+        self.proc.send_signal(signal.SIGUSR1)
+        self.assertEqual(self.next_event(), {"ev": "cancel", "reason": "esc"})
+        self.drag(dx=120)            # seguir moviendo con el derecho retenido: ya no hay gesto
+        self.fake.button(R, False)
+        out = self.virtual_output()
+        self.assertEqual(self.buttons(out), [], "no click and no right button at all")
+        self.assertEqual(self.rel_sum(out, devices.REL_X), 120, "the pointer still moves")
+        self.assertIsNone(self.next_event(0.3), "no seq and no end after ESC")
+        self.assertIsNone(self.proc.poll(), "SIGUSR1 must not stop the engine")
+        # Y lo siguiente vuelve a ser normal.
+        self.fake.button(R, True)
+        self.fake.button(R, False)
+        self.assertEqual(self.buttons(self.virtual_output()), [(R, 1), (R, 0)])
+
+    def test_escape_without_a_gesture_does_nothing(self):
+        self.proc.send_signal(signal.SIGUSR1)
+        self.assertIsNone(self.next_event(0.3))
+        self.fake.button(R, True)
+        self.fake.button(R, False)
+        self.assertEqual(self.buttons(self.virtual_output()), [(R, 1), (R, 0)])
+
+
 class TrailPoints(EngineOnFakeMouse):
     """--points (B2): además de todas las pruebas de arriba (la raya no cambia la captura), los
     puntos salen solo durante el gesto, empiezan donde se pulsó y nunca llegan después de soltar."""
     EXTRA = ["--points"]
-
-    def next_event(self, timeout=1.0, points=False):
-        # Las pruebas heredadas no esperan puntos: se apartan salvo que se pidan.
-        end = time.monotonic() + timeout
-        while (left := end - time.monotonic()) > 0:
-            ev = super().next_event(left)
-            if ev is None or points or ev["ev"] != "point":
-                return ev
-        return None
+    SKIP = {"start", "point"}   # las pruebas heredadas no esperan puntos
 
     def events_until(self, kind, timeout=2.0):
         got = []
-        while (ev := self.next_event(timeout, points=True)) is not None:
+        while (ev := self.next_event(timeout, raw=True)) is not None:
             got.append(ev)
             if ev["ev"] == kind:
                 break
@@ -221,12 +250,13 @@ class TrailPoints(EngineOnFakeMouse):
         self.fake.button(R, False)
         got = self.events_until("end")
         points = [(e["x"], e["y"]) for e in got if e["ev"] == "point"]
+        self.assertEqual(got[0]["ev"], "start")
         self.assertEqual(points[0], (100, 100), "the trail starts where the button went down")
         self.assertIn((100, 220), points)
         self.assertEqual(points[-1], (220, 220))
         self.assertEqual(got[-1]["ev"], "end")
         time.sleep(0.2)
-        self.assertIsNone(self.next_event(0.2, points=True), "no point after the release")
+        self.assertIsNone(self.next_event(0.2, raw=True), "no point after the release")
 
     def test_a_click_sends_no_points(self):
         self.fake.button(R, True)

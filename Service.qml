@@ -48,6 +48,7 @@ Item {
     shuttingDown = true
     // El atajo se suelta con el plugin: sin servicio no hay motor que apagar.
     if (appliedShortcuts.length > 0) Quickshell.execDetached(["hyprctl", "eval", Shortcut.releaseLua(appliedShortcuts)])
+    if (escApplied) Quickshell.execDetached(["hyprctl", "eval", Shortcut.escRemoveLua()])
   }
 
   // ----------------------------------------------------------------- ajustes
@@ -148,13 +149,36 @@ Item {
     eventCount++
     if (ev.ev === "ready") engineReady = true
     else if (ev.ev === "error") lastError = String(ev.msg || "").slice(0, 300)
+    if (ev.ev === "start") escWanted = true
+    else if (ev.ev === "end" || ev.ev === "click" || ev.ev === "cancel") escWanted = false
+    syncEsc()
     engineEvent(ev)
+  }
+
+  // ------------------------------------------- ESC durante el gesto (M1.T2.S5)
+  // Un solo proceso y en orden: un gesto muy corto no deja el atajo puesto por una carrera.
+  property bool escWanted: false
+  property bool escApplied: false
+
+  function syncEsc() {
+    if (escProc.running || escWanted === escApplied) return
+    if (escWanted && !engineProc.running) { escWanted = false; return }
+    var lua = escWanted ? Shortcut.escAddLua(engineProc.processId) : Shortcut.escRemoveLua()
+    escApplied = escWanted
+    escProc.exec(["hyprctl", "eval", lua])
+  }
+
+  Process {
+    id: escProc
+    onExited: root.syncEsc()
   }
 
   // Códigos de salida de engine/main.py: 0 señal (apagado limpio), 3 el ratón elegido no está,
   // 4 se desconectó; otro = fallo.
   function onEngineExit(code) {
     engineReady = false
+    escWanted = false
+    syncEsc()
     log("exit " + code + (stopRequested ? " (requested)" : ""))
     if (shuttingDown) return
     if (restartPending) {

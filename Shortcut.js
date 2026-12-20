@@ -85,6 +85,22 @@ function shortcutLua(chord, previous, owners) {
   return { lua: lines.join("; "), applied: applied, conflict: conflict, retry: false }
 }
 
+// ESC durante un gesto (ESQUEMA M1.T2.S5): un atajo TEMPORAL que solo existe mientras dura el gesto
+// y manda SIGUSR1 al motor (que lo abandona sin clic ni acción). Se guarda en _G y se quita con
+// :remove(): nunca hl.unbind, que borraría también lo que otros hayan atado a ESC.
+var ESC_DESC = "Super Mouse Gestures: cancel gesture"
+
+function escAddLua(pid) {
+  var g = "_G.smg_esc"
+  return "if " + g + " then pcall(function() " + g + ":remove() end) end "
+    + g + " = hl.bind(\"Escape\", hl.dsp.exec_cmd(\"kill -USR1 " + Math.floor(Number(pid)) + "\"), "
+    + "{ description = " + luaStr(ESC_DESC) + " })"
+}
+
+function escRemoveLua() {
+  return "if _G.smg_esc then pcall(function() _G.smg_esc:remove() end) _G.smg_esc = nil end"
+}
+
 function releaseLua(applied) {
   var lines = []
   for (var i = 0; i < (applied || []).length; i++)

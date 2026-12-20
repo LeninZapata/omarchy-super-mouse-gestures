@@ -5,7 +5,11 @@
 // argumentos (engineArgs). Pura (ES5): un valor desconocido o fuera de rango vuelve a su
 // defecto; nunca lanza.
 
-var HUD_STYLES = ["keys", "trail"]   // trail = la raya + las teclas (B2)
+// none = nada en pantalla · keys = teclas · trail = raya · both = teclas y raya (Lenin, 2026-12-20)
+var HUD_STYLES = ["none", "keys", "trail", "both"]
+
+function showsKeys(style) { return style === "keys" || style === "both" }
+function showsTrail(style) { return style === "trail" || style === "both" }
 var RANGES = {
   moveThreshold: [4, 60],
   segmentMin: [10, 200],
@@ -73,5 +77,5 @@ function engineArgs(s, gesturesPath) {
           "--move-threshold", String(s.moveThreshold),
           "--segment-min", String(s.segmentMin),
           "--max-segments", String(s.maxSegments),
-          "--gestures", gesturesPath].concat(s.hudStyle === "trail" ? ["--points"] : [])
+          "--gestures", gesturesPath].concat(showsTrail(s.hudStyle) ? ["--points"] : [])
 }

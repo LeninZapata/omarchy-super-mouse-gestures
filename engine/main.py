@@ -131,6 +131,8 @@ class Capture:
     gesture   → se pasó moveThreshold: al soltar no habrá clic, sino acción.
     passthru  → otro botón durante el gesto: el derecho se devolvió pulsado y ya es un
                 arrastre normal hasta soltarlo (no se pierde un arrastre real).
+    aborted   → ESC con el derecho retenido (SIGUSR1, lo manda el atajo temporal del servicio):
+                ni clic ni acción; el derecho se suelta sin que el virtual lo vea nunca.
     """
 
     def __init__(self, out, move_threshold: int, recognizer: Recognizer, ruleset, dry_action: bool,
@@ -179,6 +181,8 @@ class Capture:
                 self.dy += my
                 if self.state == "held" and math.hypot(self.dx, self.dy) > self.threshold:
                     self.state = "gesture"
+                    # El servicio pone ESC (atajo temporal) mientras dure el gesto.
+                    emit("start", x=self.context.get("x"), y=self.context.get("y"))
                     if self.feed:
                         self.feed.begin(self.context.get("x"), self.context.get("y"))
                 if (mx or my) and self.rec.feed(mx, my):
@@ -213,7 +217,15 @@ class Capture:
             self._act()
         elif self.state == "passthru":
             self.out.emit(devices.EV_KEY, devices.BTN_RIGHT, 0, syn=True)
+        # aborted: el virtual nunca vio el derecho pulsado → no se emite nada.
         self.state = "idle"
+
+    def abort(self) -> None:
+        """ESC durante el gesto: se abandona sin clic ni acción (el movimiento sigue pasando)."""
+        if self.state in ("held", "gesture"):
+            self.state = "aborted"
+            self._stop_points()
+            emit("cancel", reason="esc")
 
     def _rule(self):
         if not self.rec.valid:
@@ -261,7 +273,7 @@ def cmd_run(args) -> int:
     stop_r, stop_w = os.pipe()
     os.set_blocking(stop_w, False)
     signal.set_wakeup_fd(stop_w)
-    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP, signal.SIGUSR1):
         signal.signal(sig, lambda *_: None)
 
     keys, rels = devices.capabilities(chosen)
@@ -284,7 +296,12 @@ def cmd_run(args) -> int:
         while True:
             ready, _, _ = select.select([stop_r, *fds], [], [])
             if stop_r in ready:
-                break
+                # set_wakeup_fd escribe el número de cada señal: SIGUSR1 = ESC; cualquier otra, salir.
+                sigs = set(os.read(stop_r, 64))
+                if sigs - {signal.SIGUSR1}:
+                    break
+                cap.abort()
+                ready = [fd for fd in ready if fd != stop_r]
             for fd in ready:
                 try:
                     data = os.read(fd, devices.EVENT_SIZE * 64)

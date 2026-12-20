@@ -21,6 +21,8 @@ PanelWindow {
 
   readonly property var arrows: ({ "U": "↑", "D": "↓", "L": "←", "R": "→" })
   readonly property int gap: Style.space(18)          // separación del cursor
+  // hudStyle (Settings.js): las teclas salen con "keys" y "both".
+  readonly property bool wanted: !service || service.settings.hudStyle === "keys" || service.settings.hudStyle === "both"
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
@@ -75,7 +77,7 @@ PanelWindow {
   }
 
   screen: screenAt(px, py)
-  visible: shown && screen !== null
+  visible: shown && wanted && screen !== null
   color: "transparent"
   exclusionMode: ExclusionMode.Ignore
   WlrLayershell.layer: WlrLayer.Overlay
