@@ -1,0 +1,158 @@
+"""Corte A1 (ESQUEMA M1, M8.T1.S2): el motor de verdad sobre el ratón de pruebas.
+
+El motor toma «SMG test mouse»; el test toma el ratón virtual del motor y lee lo que sale. Como
+los dos están tomados, Hyprland no ve nada: el cursor de Lenin no se mueve.
+Correr: python3 -m unittest tests.test_capture -v   (desde la raíz del proyecto)
+"""
+
+import json
+import os
+import select
+import signal
+import subprocess
+import sys
+import time
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "engine"))
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+import devices  # noqa: E402
+from fake_mouse import FakeMouse  # noqa: E402
+
+R = devices.BTN_RIGHT
+L = devices.BTN_LEFT
+
+
+class EngineOnFakeMouse(unittest.TestCase):
+    def setUp(self):
+        self.fake = FakeMouse()
+        wanted = json.dumps([{"name": devices.TEST_NAME, "phys": ""}])
+        self.proc = subprocess.Popen(
+            [sys.executable, os.path.join(ROOT, "engine", "main.py"), "--run", "--include-test",
+             "--devices-json", wanted, "--move-threshold", "12", "--dry-action"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.lines = []
+        first = self.next_event(3.0)
+        self.assertEqual(first and first["ev"], "ready", f"engine did not start: {first} {self.stderr()}")
+        virt = devices.wait_for(devices.VIRTUAL_NAME)
+        self.assertIsNotNone(virt, "virtual mouse not found")
+        self.vfd = os.open(virt.path, os.O_RDONLY | os.O_NONBLOCK)
+        devices.grab(self.vfd)
+
+    def tearDown(self):
+        if self.proc.poll() is None:
+            self.proc.send_signal(signal.SIGTERM)
+            self.proc.wait(3)
+        self.proc.stdout.close()
+        self.proc.stderr.close()
+        os.close(self.vfd) if getattr(self, "vfd", None) is not None else None
+        self.fake.close()
+
+    # -- ayudas ------------------------------------------------------------
+    def stderr(self):
+        return self.proc.stderr.read() if self.proc.poll() is not None else ""
+
+    def next_event(self, timeout=1.0):
+        ready, _, _ = select.select([self.proc.stdout], [], [], timeout)
+        if not ready:
+            return None
+        line = self.proc.stdout.readline()
+        return json.loads(line) if line else None
+
+    def virtual_output(self, quiet=0.25):
+        """Todo lo que sacó el virtual hasta que se queda callado; sin SYN."""
+        events = []
+        while True:
+            ready, _, _ = select.select([self.vfd], [], [], quiet)
+            if not ready:
+                return [e for e in events if e[0] != devices.EV_SYN]
+            try:
+                events += devices.unpack_events(os.read(self.vfd, devices.EVENT_SIZE * 256))
+            except OSError:  # el motor ya destruyó el virtual (pruebas de apagado)
+                return [e for e in events if e[0] != devices.EV_SYN]
+
+    def drag(self, dx=0, dy=0, steps=10):
+        for _ in range(steps):
+            self.fake.move(dx // steps, dy // steps)
+            time.sleep(0.005)
+
+    def buttons(self, events):
+        return [(c, v) for t, c, v in events if t == devices.EV_KEY]
+
+    def rel_sum(self, events, code):
+        return sum(v for t, c, v in events if t == devices.EV_REL and c == code)
+
+    # -- pruebas -----------------------------------------------------------
+    def test_click_is_returned_exactly_once(self):
+        self.fake.button(R, True)
+        self.fake.button(R, False)
+        out = self.virtual_output()
+        self.assertEqual(self.buttons(out), [(R, 1), (R, 0)])
+        self.assertEqual(self.next_event()["ev"], "click")
+
+    def test_small_move_still_counts_as_click(self):
+        self.fake.button(R, True)
+        self.fake.move(5, 3)
+        self.fake.button(R, False)
+        out = self.virtual_output()
+        self.assertEqual(self.buttons(out), [(R, 1), (R, 0)])
+        self.assertEqual(self.rel_sum(out, devices.REL_X), 5)
+        self.assertEqual(self.next_event()["ev"], "click")
+
+    def test_gesture_swallows_the_right_button(self):
+        self.fake.button(R, True)
+        self.drag(dy=200)
+        self.fake.button(R, False)
+        out = self.virtual_output()
+        self.assertEqual(self.buttons(out), [], "no right button may reach the apps")
+        self.assertEqual(self.rel_sum(out, devices.REL_Y), 200, "the cursor still moves")
+        ev = self.next_event()
+        self.assertEqual((ev["ev"], ev["dy"], ev["dry"]), ("end", 200, True))
+
+    def test_everything_else_passes_untouched(self):
+        self.fake.emit(devices.EV_REL, devices.REL_WHEEL, -1)
+        self.fake.emit(devices.EV_REL, devices.REL_WHEEL_HI_RES, -120, syn=True)
+        for code in (L, devices.BTN_MIDDLE, devices.BTN_SIDE, devices.BTN_EXTRA):
+            self.fake.button(code, True)
+            self.fake.button(code, False)
+        self.fake.move(7, -4)
+        out = self.virtual_output()
+        self.assertEqual(self.rel_sum(out, devices.REL_WHEEL), -1)
+        self.assertEqual(self.rel_sum(out, devices.REL_WHEEL_HI_RES), -120)
+        self.assertEqual(self.buttons(out), [(L, 1), (L, 0), (devices.BTN_MIDDLE, 1), (devices.BTN_MIDDLE, 0),
+                                             (devices.BTN_SIDE, 1), (devices.BTN_SIDE, 0),
+                                             (devices.BTN_EXTRA, 1), (devices.BTN_EXTRA, 0)])
+        self.assertEqual((self.rel_sum(out, devices.REL_X), self.rel_sum(out, devices.REL_Y)), (7, -4))
+
+    def test_other_button_during_gesture_gives_the_right_back(self):
+        self.fake.button(R, True)
+        self.drag(dx=60)
+        self.fake.button(L, True)
+        self.fake.button(L, False)
+        self.fake.button(R, False)
+        out = self.virtual_output()
+        self.assertEqual(self.buttons(out), [(R, 1), (L, 1), (L, 0), (R, 0)])
+        self.assertEqual(self.next_event()["ev"], "cancel")
+
+    def test_sigterm_releases_the_mouse(self):
+        self.proc.send_signal(signal.SIGTERM)
+        self.assertEqual(self.proc.wait(3), 0)
+        fd = os.open(self.fake.dev.path, os.O_RDONLY | os.O_NONBLOCK)
+        try:
+            devices.grab(fd)  # falla con EBUSY si el motor no lo hubiera soltado
+            devices.grab(fd, False)
+        finally:
+            os.close(fd)
+        self.assertIsNone(devices.wait_for(devices.VIRTUAL_NAME, timeout=0.5), "virtual mouse destroyed")
+
+    def test_sigterm_mid_gesture_sends_no_click(self):
+        self.fake.button(R, True)
+        self.drag(dy=100)
+        self.proc.send_signal(signal.SIGTERM)
+        self.assertEqual(self.proc.wait(3), 0)
+        self.assertEqual(self.buttons(self.virtual_output()), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

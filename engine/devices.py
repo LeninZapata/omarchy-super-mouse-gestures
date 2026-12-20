@@ -205,3 +205,20 @@ def select_devices(wanted: list, include_test: bool = False) -> list:
             chosen.append(dev)
             break
     return chosen
+
+
+def grab(fd: int, on: bool = True) -> None:
+    """EVIOCGRAB: mientras dura, los eventos de ese ratón solo llegan a este fd (Hyprland deja
+    de verlo). El kernel lo suelta solo si el proceso muere: por eso no hay botón «tragado»."""
+    fcntl.ioctl(fd, EVIOCGRAB, 1 if on else 0)
+
+
+def capabilities(devs: list) -> tuple:
+    """Unión de botones y ejes de los ratones tomados, para que el virtual sea su clon."""
+    keys, rels = set(), set()
+    for d in devs:
+        k, r = d.bits.get("KEY", 0), d.bits.get("REL", 0)
+        keys.update(c for c in range(k.bit_length()) if (k >> c) & 1)
+        rels.update(c for c in range(r.bit_length()) if (r >> c) & 1)
+    keys.add(BTN_RIGHT)
+    return sorted(keys), sorted(rels)
