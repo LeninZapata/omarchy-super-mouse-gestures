@@ -18,6 +18,13 @@ var RANGES = {
   hudScale: [50, 200]
 }
 
+// Lo que la ventana de ajustes (y el menú del icono) puede cambiar con setSetting. `enabled`,
+// `devices` y el atajo tienen su propio camino en Service.qml.
+var EDITABLE = ["hudStyle", "hudScale", "hudFailMs", "moveThreshold", "segmentMin", "maxSegments"]
+
+// Cuánto mueve cada −/+ de la ventana (sin campos de texto: decisión de la C, 2026-12-20).
+var STEPS = { moveThreshold: 2, segmentMin: 5, maxSegments: 1, hudFailMs: 100, hudScale: 10 }
+
 function defaults() {
   return {
     enabled: false,
@@ -83,6 +90,15 @@ function withValue(s, key, value) {
   var copy = JSON.parse(JSON.stringify(s))
   copy[key] = value
   return normalize(copy)
+}
+
+// Siguiente valor de un −/+: se queda dentro del rango; uno fuera de rango o raro empieza en el
+// defecto.
+function step(key, current, dir) {
+  var r = RANGES[key]
+  if (!r) return current
+  var cur = inRange(key, current) ? current : defaults()[key]
+  return Math.max(r[0], Math.min(r[1], cur + (dir < 0 ? -1 : 1) * STEPS[key]))
 }
 
 function withEnabled(s, on) {

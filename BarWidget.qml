@@ -89,6 +89,11 @@ BarWidget {
       PanelSeparator { width: parent.width }
 
       PopupMenuRow {
+        text: strings.t("menu.settings")
+        onTriggered: { root.close(); if (root.service) root.service.openSettings() }
+      }
+
+      PopupMenuRow {
         text: strings.t("menu.editGestures")
         onTriggered: { root.close(); if (root.service) root.service.openGestures() }
       }

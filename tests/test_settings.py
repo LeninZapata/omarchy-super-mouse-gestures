@@ -9,7 +9,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = r"""
 const fs = require('fs'), a = require('assert');
 const S = new Function(fs.readFileSync(process.argv[1], 'utf8').replace('.pragma library', '') +
-  ';return {normalize, withValue, engineArgs, showsKeys, showsTrail}')();
+  ';return {normalize, withValue, engineArgs, showsKeys, showsTrail, step, EDITABLE, RANGES}')();
 let s = S.normalize({enabled: true, devices: [{name: 'x'}], passthroughApps: ['^a$', 5, '']});
 a.equal(s.hudScale, 100);
 a.deepEqual(s.passthroughApps, ['^a$']);
@@ -21,6 +21,12 @@ const args = (st) => S.engineArgs(S.withValue(s, 'hudStyle', st), '/g');
 a.ok(args('trail').includes('--points') && args('both').includes('--points'));
 a.ok(!args('keys').includes('--points') && !args('none').includes('--points'));
 a.deepEqual(args('keys').slice(-2), ['--passthrough-json', '["^a$"]']);
+a.equal(S.step('moveThreshold', 12, 1), 14);
+a.equal(S.step('moveThreshold', 60, 1), 60, 'stays at the top');
+a.equal(S.step('moveThreshold', 4, -1), 4, 'stays at the bottom');
+a.equal(S.step('hudFailMs', 'x', 1), 800, 'a bad value starts from the default');
+a.equal(S.step('maxSegments', 6, -1), 5);
+for (const k of S.EDITABLE) a.ok(k === 'hudStyle' || S.RANGES[k], k + ' has a range');
 a.ok(S.showsKeys('both') && !S.showsKeys('trail') && S.showsTrail('both') && !S.showsTrail('none'));
 """
 

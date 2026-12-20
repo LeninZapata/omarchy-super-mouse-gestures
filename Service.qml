@@ -265,10 +265,10 @@ Item {
     if (settingsLoaded) saveEnabled(!settings.enabled)
   }
 
-  // Menú del icono (B5, M6.T1.S2). Solo ajustes de presentación: hudStyle relanza el motor
-  // (con o sin --points) a través de reconcile().
+  // Menú del icono (B5) y ventana de ajustes (C2): solo las claves de Settings.EDITABLE. Lo que
+  // cambia los argumentos del motor (umbrales, hudStyle por --points) lo relanza reconcile().
   function setSetting(key, value) {
-    if (!settingsLoaded || (key !== "hudStyle" && key !== "hudScale")) return
+    if (!settingsLoaded || Settings.EDITABLE.indexOf(key) < 0) return
     settings = Settings.withValue(settings, key, value)
     settingsBroken = false
     settingsFile.setText(JSON.stringify(settings, null, 2) + "\n")
@@ -282,6 +282,28 @@ Item {
     recording = true
     Quickshell.execDetached(["kill", "-USR2", String(engineProc.processId)])
     return true
+  }
+
+  // ------------------------------------------------- ventana de ajustes (M7)
+  readonly property int settingsWidth: 900
+  readonly property int settingsHeight: 640
+  property bool settingsOpen: false
+  function openSettings() { settingsOpen = true; settingsFocusTimer.restart() }
+  function closeSettings() { settingsOpen = false }
+  // Hyprland la coloca a su aire: tras mostrarse se le da tamaño, se centra y se enfoca.
+  Timer {
+    id: settingsFocusTimer
+    interval: 250
+    onTriggered: Quickshell.execDetached(["hyprctl", "eval", Shortcut.focusSettingsLua(root.settingsWidth, root.settingsHeight)])
+  }
+
+  SettingsWindow {
+    service: root
+    strings: strings
+    implicitWidth: root.settingsWidth
+    implicitHeight: root.settingsHeight
+    visible: root.settingsOpen
+    onVisibleChanged: if (!visible) root.settingsOpen = false
   }
 
   function openGestures() { Quickshell.execDetached(["omarchy-launch-editor", gesturesPath]) }
@@ -308,10 +330,14 @@ Item {
         shortcutConflict: root.shortcutConflict,
         lastEvent: root.lastEvent,
         eventCount: root.eventCount,
+        settingsOpen: root.settingsOpen,
         language: Commons.I18n.language,
         name: strings.t("plugin.name")
       })
     }
+
+    function openSettings(): string { root.openSettings(); return "ok" }
+    function closeSettings(): string { root.closeSettings(); return "ok" }
 
     function toggle(): string {
       if (!root.settingsLoaded) return "error: settings not loaded"

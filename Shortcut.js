@@ -107,3 +107,21 @@ function releaseLua(applied) {
     lines.push("pcall(function() hl.unbind(" + luaStr(applied[i]) + ") end)")
   return lines.join("; ")
 }
+
+// La ventana de ajustes nace donde Hyprland quiera: se busca por el prefijo de su título, se le
+// da tamaño (sin pasarse del monitor), se centra y se enfoca. Mismo truco que super-workspace-lock.
+var SETTINGS_TITLE_PREFIX = "Super Mouse Gestures \u2014 "
+function focusSettingsLua(width, height) {
+  return 'local win = nil; '
+    + 'for _, w in ipairs(hl.get_windows()) do '
+    + 'if w.title and string.find(w.title, ' + luaStr(SETTINGS_TITLE_PREFIX) + ', 1, true) == 1 then win = w end end; '
+    + 'if not win then return end; '
+    + 'local sel = "address:" .. win.address; '
+    + 'local m = hl.get_active_monitor(); '
+    + 'if m and m.width then '
+    + 'local mw = math.floor(m.width / m.scale); local mh = math.floor(m.height / m.scale); '
+    + 'hl.dispatch(hl.dsp.window.resize({ x = math.min(' + Math.floor(width) + ', math.floor(mw * 0.92)), y = math.min('
+    + Math.floor(height) + ', math.floor(mh * 0.9)), relative = false, window = sel })); '
+    + 'hl.dispatch(hl.dsp.window.center({ window = sel })) end; '
+    + 'hl.dispatch(hl.dsp.focus({ window = sel }))'
+}
