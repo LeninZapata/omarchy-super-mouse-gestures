@@ -62,6 +62,24 @@ class ChooseTest(unittest.TestCase):
         self.assertEqual(len(errors), 8)
         self.assertEqual([r.sequence for r in rs], ["U"])
 
+    def test_disabled_rule_is_ignored_without_error(self):
+        rs, errors = rules.parse_file({"rules": [
+            {"sequence": "D", "enabled": False, "action": {"builtin": "nope"}},
+            {"sequence": "D", "enabled": "no", "action": {"builtin": "window.minimize"}},
+            {"sequence": "U", "enabled": True, "action": {"builtin": "workspace.next"}},
+        ]})
+        self.assertEqual([r.sequence for r in rs], ["U"])
+        self.assertEqual(len(errors), 1, "only the bad 'enabled' is an error")
+        self.assertIn("enabled must be", errors[0])
+
+    def test_passthrough_patterns(self):
+        compiled, errors = rules.compile_passthrough(["^steam_app_", "(", 3])
+        self.assertEqual(len(compiled), 1)
+        self.assertEqual(len(errors), 2)
+        self.assertTrue(rules.passes_through(compiled, "steam_app_570"))
+        self.assertFalse(rules.passes_through(compiled, "google-chrome"))
+        self.assertFalse(rules.passes_through(compiled, ""))
+
     def test_unknown_placeholder_is_kept(self):
         rs, _ = rules.parse_file({"rules": [{"sequence": "D", "action": {"argv": ["echo", "{nope}", "{class}"]}}]})
         self.assertEqual(rs[0].command({"class": "x"}), ["echo", "{nope}", "x"])

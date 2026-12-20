@@ -26,6 +26,7 @@ function defaults() {
     maxSegments: 6,
     hudStyle: "keys",
     hudFailMs: 700,
+    passthroughApps: [],
     emergencyShortcut: "SUPER + CTRL + ALT + G"
   }
 }
@@ -51,12 +52,22 @@ function normalizeDevices(list) {
   return out
 }
 
+// Regex de class (las valida el motor con Python `re`: aquí solo forma y tope).
+function normalizeApps(list) {
+  var out = []
+  if (!(list instanceof Array)) return out
+  for (var i = 0; i < list.length && out.length < 50; i++)
+    if (typeof list[i] === "string" && list[i].length > 0 && list[i].length <= 200) out.push(list[i])
+  return out
+}
+
 function normalize(raw) {
   var d = defaults()
   if (!raw || typeof raw !== "object") return d
   var s = {
     enabled: raw.enabled === true,
     devices: normalizeDevices(raw.devices),
+    passthroughApps: normalizeApps(raw.passthroughApps),
     hudStyle: HUD_STYLES.indexOf(raw.hudStyle) >= 0 ? raw.hudStyle : d.hudStyle,
     emergencyShortcut: isChord(raw.emergencyShortcut) ? raw.emergencyShortcut.trim() : d.emergencyShortcut
   }
@@ -77,5 +88,6 @@ function engineArgs(s, gesturesPath) {
           "--move-threshold", String(s.moveThreshold),
           "--segment-min", String(s.segmentMin),
           "--max-segments", String(s.maxSegments),
-          "--gestures", gesturesPath].concat(showsTrail(s.hudStyle) ? ["--points"] : [])
+          "--gestures", gesturesPath,
+          "--passthrough-json", JSON.stringify(s.passthroughApps)].concat(showsTrail(s.hudStyle) ? ["--points"] : [])
 }

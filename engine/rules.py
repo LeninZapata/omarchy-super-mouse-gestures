@@ -96,6 +96,8 @@ def parse_rule(raw, index: int):
     """dict de gestures.json → Rule, o lanza ValueError con el motivo (en inglés: va al log)."""
     if not isinstance(raw, dict):
         raise ValueError(f"rule {index}: not an object")
+    if raw.get("enabled", True) not in (True, False):
+        raise ValueError(f"rule {index}: enabled must be true or false")
     seq = raw.get("sequence")
     if not isinstance(seq, str) or not SEQUENCE_RE.match(seq) or re.search(r"(.)\1", seq):
         raise ValueError(f"rule {index}: bad sequence {seq!r} (U/D/L/R, no letter twice in a row)")
@@ -139,6 +141,8 @@ def parse_file(data) -> tuple:
         return [], ["gestures.json: expected {\"version\": 1, \"rules\": [...]}"]
     rules, errors = [], []
     for i, raw in enumerate(data["rules"]):
+        if isinstance(raw, dict) and raw.get("enabled") is False:
+            continue   # apagada sin borrarla (M3.T1.S4): ni se valida ni cuenta
         try:
             rule = parse_rule(raw, i)
         except ValueError as e:
@@ -155,6 +159,23 @@ def choose(rules: list, sequence: str, window_class: str):
         if r.app is not None and window_class and r.app.search(window_class):
             return r
     return next((r for r in same if r.app is None), None)
+
+
+def compile_passthrough(patterns) -> tuple:
+    """settings.passthroughApps → (regex válidas, errores). Una mala se salta y se avisa."""
+    compiled, errors = [], []
+    for i, p in enumerate(patterns if isinstance(patterns, list) else []):
+        try:
+            if not isinstance(p, str) or not p:
+                raise re.error("not a non-empty string")
+            compiled.append(re.compile(p))
+        except re.error as e:
+            errors.append(f"passthroughApps {i}: bad regex {p!r}: {e}")
+    return compiled, errors
+
+
+def passes_through(compiled: list, window_class: str) -> bool:
+    return bool(window_class) and any(r.search(window_class) for r in compiled)
 
 
 class RuleSet:

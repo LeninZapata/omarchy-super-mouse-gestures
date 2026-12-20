@@ -130,13 +130,14 @@ class Capture:
     held      → derecho pulsado y retenido; el movimiento sí pasa (el cursor se mueve).
     gesture   → se pasó moveThreshold: al soltar no habrá clic, sino acción.
     passthru  → otro botón durante el gesto: el derecho se devolvió pulsado y ya es un
-                arrastre normal hasta soltarlo (no se pierde un arrastre real).
+                arrastre normal hasta soltarlo (no se pierde un arrastre real). También desde
+                el primer instante si la ventana bajo el cursor está en `passthroughApps`.
     aborted   → ESC con el derecho retenido (SIGUSR1, lo manda el atajo temporal del servicio):
                 ni clic ni acción; el derecho se suelta sin que el virtual lo vea nunca.
     """
 
     def __init__(self, out, move_threshold: int, recognizer: Recognizer, ruleset, dry_action: bool,
-                 fake_context=None, points: bool = False):
+                 fake_context=None, points: bool = False, passthrough=()):
         self.out = out
         self.threshold = move_threshold
         self.rec = recognizer
@@ -146,6 +147,7 @@ class Capture:
         self.state = "idle"
         self.dx = self.dy = 0
         self.context = {}
+        self.passthrough = list(passthrough)   # regex compiladas (rules.compile_passthrough)
         self.feed = None
         if points:
             self.feed = PointFeed(self._fake_point if fake_context else self._cursor)
@@ -205,6 +207,10 @@ class Capture:
                 for msg in self.ruleset.maybe_reload():
                     emit("error", msg=msg)
                 self.context = dict(self.fake_context) if self.fake_context else hypr.context_at_cursor()
+                if rules_mod.passes_through(self.passthrough, self.context.get("class", "")):
+                    # App excluida (juegos, apps que arrastran con el derecho): el derecho pasa ya.
+                    self.out.emit(devices.EV_KEY, devices.BTN_RIGHT, 1, syn=True)
+                    self.state = "passthru"
             return
         # value == 0: soltar
         if self.state == "held":
@@ -285,14 +291,18 @@ def cmd_run(args) -> int:
             fd = os.open(d.path, os.O_RDONLY | os.O_NONBLOCK)
             fds[fd] = d
             devices.grab(fd)
+        passthrough, bad = rules_mod.compile_passthrough(json.loads(args.passthrough_json or "[]"))
         ruleset = rules_mod.RuleSet(args.gestures)
         ruleset.ensure_default()
         for msg in ruleset.maybe_reload():
             emit("error", msg=msg)
         cap = Capture(out, args.move_threshold, Recognizer(args.segment_min, args.max_segments),
                       ruleset, args.dry_action,
-                      json.loads(args.fake_context) if args.fake_context else None, args.points)
+                      json.loads(args.fake_context) if args.fake_context else None, args.points,
+                      passthrough)
         emit("ready", devices=[{"name": d.name, "phys": d.phys, "event": d.event} for d in chosen])
+        for msg in bad:   # tras ready: el servicio ya escucha y el motor sigue con las buenas
+            emit("error", msg=msg)
         while True:
             ready, _, _ = select.select([stop_r, *fds], [], [])
             if stop_r in ready:
@@ -355,6 +365,7 @@ def main(argv=None) -> int:
     parser.add_argument("--dry-action", action="store_true", help="report the action, do not run it")
     parser.add_argument("--gestures", help="path of gestures.json (created with defaults if missing)")
     parser.add_argument("--points", action="store_true", help="emit cursor points during a gesture (trail)")
+    parser.add_argument("--passthrough-json", help='settings.passthroughApps, e.g. ["^steam_app_"]')
     # Pruebas: un virtual con otro nombre, para que el test nunca tome el del motor real.
     parser.add_argument("--virtual-name", default=devices.VIRTUAL_NAME, help=argparse.SUPPRESS)
     parser.add_argument("--fake-context", help=argparse.SUPPRESS)  # pruebas: JSON {x,y,address,class,workspace}

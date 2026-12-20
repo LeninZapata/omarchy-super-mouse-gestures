@@ -27,7 +27,8 @@ R = devices.BTN_RIGHT
 L = devices.BTN_LEFT
 
 
-class EngineOnFakeMouse(unittest.TestCase):
+class EngineHarness(unittest.TestCase):
+    """El motor real sobre el ratón falso, con el virtual de pruebas tomado. Sin pruebas propias."""
     # La ventana «bajo el cursor» es fija: el resultado no depende del escritorio de Lenin.
     CONTEXT = {"x": 100, "y": 100, "address": "0xtest", "class": "test.app", "workspace": "1"}
     EXTRA = []   # argumentos de más (TrailPoints añade --points)
@@ -39,6 +40,15 @@ class EngineOnFakeMouse(unittest.TestCase):
         return os.path.join(self.tmp.name, "gestures.json")
 
     def setUp(self):
+        # Si setUp falla, unittest NO llama a tearDown: sin esto, el motor y el ratón falso quedan
+        # vivos y los siguientes tests chocan con EBUSY (pasó en B3).
+        try:
+            self._start()
+        except BaseException:
+            self.tearDown()
+            raise
+
+    def _start(self):
         self.fake = FakeMouse()
         wanted = json.dumps([{"name": devices.TEST_NAME, "phys": ""}])
         self.proc = subprocess.Popen(
@@ -60,14 +70,20 @@ class EngineOnFakeMouse(unittest.TestCase):
         devices.grab(self.vfd)
 
     def tearDown(self):
-        if self.proc.poll() is None:
-            self.proc.send_signal(signal.SIGTERM)
-            self.proc.wait(3)
-        self.proc.stdout.close()
-        self.proc.stderr.close()
-        os.close(self.vfd) if getattr(self, "vfd", None) is not None else None
-        self.fake.close()
-        self.tmp.cleanup()
+        proc = getattr(self, "proc", None)
+        if proc is not None:
+            if proc.poll() is None:
+                proc.send_signal(signal.SIGTERM)
+                proc.wait(3)
+            proc.stdout.close()
+            proc.stderr.close()
+        if getattr(self, "vfd", None) is not None:
+            os.close(self.vfd)
+            self.vfd = None
+        if getattr(self, "fake", None) is not None:
+            self.fake.close()
+        if getattr(self, "tmp", None) is not None:
+            self.tmp.cleanup()
 
     # -- ayudas ------------------------------------------------------------
     def stderr(self):
@@ -111,6 +127,9 @@ class EngineOnFakeMouse(unittest.TestCase):
     def rel_sum(self, events, code):
         return sum(v for t, c, v in events if t == devices.EV_REL and c == code)
 
+
+
+class EngineOnFakeMouse(EngineHarness):
     # -- pruebas -----------------------------------------------------------
     def test_click_is_returned_exactly_once(self):
         self.fake.button(R, True)
@@ -225,6 +244,30 @@ class EscapeCancels(EngineOnFakeMouse):
         self.fake.button(R, True)
         self.fake.button(R, False)
         self.assertEqual(self.buttons(self.virtual_output()), [(R, 1), (R, 0)])
+
+
+class PassthroughApp(EngineHarness):
+    """passthroughApps (B3, M3.T2.S3): sobre esa app el derecho pasa tal cual, sin gesto."""
+    EXTRA = ["--passthrough-json", json.dumps(["^test\\.app$", "("])]
+
+    def test_bad_regex_is_reported_and_skipped(self):
+        # El "(" roto se avisa tras ready; el bueno sigue valiendo (prueba de abajo).
+        ev = self.next_event()
+        self.assertEqual(ev["ev"], "error")
+        self.assertIn("passthroughApps 1", ev["msg"])
+
+    def test_right_drag_passes_untouched(self):
+        self.fake.button(R, True)
+        self.drag(dy=120)
+        self.drag(dx=120)
+        self.fake.button(R, False)
+        out = self.virtual_output()
+        self.assertEqual(self.buttons(out), [(R, 1), (R, 0)])
+        self.assertEqual(out[0][:2], (devices.EV_KEY, R), "the right button goes out first, before the drag")
+        self.assertEqual((self.rel_sum(out, devices.REL_X), self.rel_sum(out, devices.REL_Y)), (120, 120))
+        evs = [e["ev"] for e in iter(lambda: self.next_event(0.3), None)]
+        self.assertNotIn("seq", evs)
+        self.assertNotIn("end", evs)
 
 
 class TrailPoints(EngineOnFakeMouse):
