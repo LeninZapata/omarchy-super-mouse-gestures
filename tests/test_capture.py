@@ -270,6 +270,37 @@ class PassthroughApp(EngineHarness):
         self.assertNotIn("end", evs)
 
 
+class MouseComesBack(EngineHarness):
+    """B4 (M1.T3.S3): el ratón se desconecta → `lost`, el motor sigue; vuelve → `ready` again."""
+
+    def unplug_and_back(self):
+        self.fake.close()
+        lost = self.next_event(2.0, raw=True)
+        while lost and lost["ev"] != "lost":
+            lost = self.next_event(2.0, raw=True)
+        self.assertIsNotNone(lost, "no lost event")
+        self.assertEqual(lost["name"], devices.TEST_NAME)
+        time.sleep(0.3)
+        self.assertIsNone(self.proc.poll(), "the engine must keep running")
+        self.fake = FakeMouse()
+        back = self.next_event(3.0, raw=True)
+        self.assertEqual((back["ev"], back.get("again")), ("ready", True))
+
+    def test_mouse_unplugged_and_plugged_back(self):
+        self.unplug_and_back()
+        self.fake.button(R, True)
+        self.fake.button(R, False)
+        self.assertEqual(self.buttons(self.virtual_output()), [(R, 1), (R, 0)], "clicks work again")
+
+    def test_unplugged_mid_gesture_leaves_no_button_down(self):
+        self.fake.button(R, True)
+        self.drag(dy=120)
+        self.assertEqual(self.next_event()["ev"], "seq")
+        self.unplug_and_back()
+        out = self.virtual_output()
+        self.assertEqual(self.buttons(out), [], "no click and no stuck right button")
+
+
 class TrailPoints(EngineOnFakeMouse):
     """--points (B2): además de todas las pruebas de arriba (la raya no cambia la captura), los
     puntos salen solo durante el gesto, empiezan donde se pulsó y nunca llegan después de soltar."""

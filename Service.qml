@@ -147,8 +147,13 @@ Item {
     if (!ev || typeof ev.ev !== "string") return
     lastEvent = ev
     eventCount++
-    if (ev.ev === "ready") engineReady = true
-    else if (ev.ev === "error") lastError = String(ev.msg || "").slice(0, 300)
+    if (ev.ev === "ready") {
+      engineReady = true
+      if (ev.again) notify("notify.mouseBack", "")
+    } else if (ev.ev === "lost") {
+      notify("notify.mouseLost", "")
+    }
+    if (ev.ev === "error") lastError = String(ev.msg || "").slice(0, 300)
     if (ev.ev === "start") escWanted = true
     else if (ev.ev === "end" || ev.ev === "click" || ev.ev === "cancel") escWanted = false
     syncEsc()
@@ -173,8 +178,9 @@ Item {
     onExited: root.syncEsc()
   }
 
-  // Códigos de salida de engine/main.py: 0 señal (apagado limpio), 3 el ratón elegido no está,
-  // 4 se desconectó; otro = fallo.
+  // Códigos de salida de engine/main.py: 0 señal (apagado limpio), 3 el ratón elegido no está al
+  // arrancar; otro = fallo. Si se desconecta con el motor en marcha, el motor NO sale: avisa `lost`
+  // y lo retoma al volver (`ready` con `again`).
   function onEngineExit(code) {
     engineReady = false
     escWanted = false
@@ -194,8 +200,7 @@ Item {
     // Salida que el servicio no pidió (atajo de emergencia, ratón ausente, fallo): se apaga del
     // todo para que no se relance solo al reiniciar el shell (PLAN.md §3, hueco de la puerta 4).
     if (settings.enabled) {
-      notify(code === 3 ? "notify.mouseMissing" : code === 0 ? "notify.stopped"
-             : code === 4 ? "notify.mouseLost" : "notify.crashed", lastError)
+      notify(code === 3 ? "notify.mouseMissing" : code === 0 ? "notify.stopped" : "notify.crashed", lastError)
       saveEnabled(false)
     }
   }

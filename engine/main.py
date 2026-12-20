@@ -75,7 +75,7 @@ def emit(ev: str, **fields) -> None:
     line = json.dumps({"ev": ev, **fields})
     with _emit_lock:
         print(line, flush=True)
-    if ev in ("error", "ready"):
+    if ev in ("error", "ready", "lost"):
         # stderr = engine.log (lo recoge el servicio): queda rastro de arranques y fallos.
         print(time.strftime("%H:%M:%S ") + line, file=sys.stderr, flush=True)
 
@@ -287,10 +287,25 @@ def cmd_run(args) -> int:
     out = None
     try:
         out = devices.UInputMouse(args.virtual_name, keys=keys, rels=rels)
-        for d in chosen:
-            fd = os.open(d.path, os.O_RDONLY | os.O_NONBLOCK)
-            fds[fd] = d
-            devices.grab(fd)
+        def take(found) -> list:
+            """Abre y toma los elegidos que aún no lo están. Devuelve los nuevos."""
+            open_paths = {d.path for d in fds.values()}
+            new = []
+            for d in found:
+                if d.path in open_paths:
+                    continue
+                fd = os.open(d.path, os.O_RDONLY | os.O_NONBLOCK)
+                try:
+                    devices.grab(fd)
+                except OSError:
+                    os.close(fd)
+                    raise
+                fds[fd] = d
+                new.append(d)
+            return new
+
+        take(chosen)
+        expected = len(chosen)
         passthrough, bad = rules_mod.compile_passthrough(json.loads(args.passthrough_json or "[]"))
         ruleset = rules_mod.RuleSet(args.gestures)
         ruleset.ensure_default()
@@ -304,7 +319,18 @@ def cmd_run(args) -> int:
         for msg in bad:   # tras ready: el servicio ya escucha y el motor sigue con las buenas
             emit("error", msg=msg)
         while True:
-            ready, _, _ = select.select([stop_r, *fds], [], [])
+            # Falta algún ratón (se desconectó): se mira cada segundo si volvió (M1.T3.S3).
+            ready, _, _ = select.select([stop_r, *fds], [], [], 1.0 if len(fds) < expected else None)
+            if not ready and len(fds) < expected:
+                try:
+                    back = take(devices.select_devices(wanted))
+                except OSError as e:  # aún no se deja abrir (udev le está dando permisos)
+                    back = []
+                    emit("error", msg=f"mouse not ready yet: {e.strerror}")
+                if back:
+                    emit("ready", devices=[{"name": d.name, "phys": d.phys, "event": d.event}
+                                           for d in fds.values()], again=True)
+                continue
             if stop_r in ready:
                 # set_wakeup_fd escribe el número de cada señal: SIGUSR1 = ESC; cualquier otra, salir.
                 sigs = set(os.read(stop_r, 64))
@@ -317,9 +343,16 @@ def cmd_run(args) -> int:
                     data = os.read(fd, devices.EVENT_SIZE * 64)
                 except BlockingIOError:
                     continue
-                except OSError as e:  # ratón desconectado (ENODEV): se sale limpio
-                    emit("error", msg=f"mouse lost: {fds[fd].name}: {e.strerror}")
-                    return 4
+                except OSError as e:
+                    # Ratón desconectado (ENODEV): el motor sigue vivo con el virtual y lo espera.
+                    # Un gesto a medias se abandona (sin clic): el derecho físico ya no existe.
+                    lost = fds.pop(fd)
+                    os.close(fd)
+                    if cap.state in ("held", "gesture"):
+                        cap.abort()
+                    cap.shutdown()
+                    emit("lost", name=lost.name, reason=e.strerror)
+                    break
                 for etype, code, value in devices.unpack_events(data):
                     cap.handle(etype, code, value)
         cap.shutdown()
