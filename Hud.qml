@@ -19,7 +19,7 @@ PanelWindow {
   property int px: 0
   property int py: 0
 
-  readonly property var arrows: ({ "U": "↑", "D": "↓", "L": "←", "R": "→" })
+  readonly property var arrows: ({ "U": "↑", "D": "↓", "L": "←", "R": "→", "9": "↗", "7": "↖", "3": "↘", "1": "↙" })
   readonly property int gap: Style.space(18)          // separación del cursor
   readonly property real k: service ? service.settings.hudScale / 100 : 1   // hudScale (B5)
   // hudStyle (Settings.js): las teclas salen con "keys" y "both".

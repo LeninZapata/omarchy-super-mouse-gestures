@@ -328,7 +328,7 @@ def cmd_run(args) -> int:
         ruleset.ensure_default()
         for msg in ruleset.maybe_reload():
             emit("error", msg=msg)
-        cap = Capture(out, args.move_threshold, Recognizer(args.segment_min, args.max_segments),
+        cap = Capture(out, args.move_threshold, Recognizer(args.segment_min, args.max_segments, args.diagonals),
                       ruleset, args.dry_action,
                       json.loads(args.fake_context) if args.fake_context else None, args.points,
                       passthrough)
@@ -415,6 +415,7 @@ def main(argv=None) -> int:
     parser.add_argument("--devices-json", help='settings.devices, e.g. [{"name": "...", "phys": "..."}]')
     parser.add_argument("--move-threshold", type=int, help="settings.moveThreshold")
     parser.add_argument("--segment-min", type=int, help="settings.segmentMin")
+    parser.add_argument("--diagonals", action="store_true", help="settings.diagonals: also read 9/7/3/1 (diagonals)")
     parser.add_argument("--max-segments", type=int, help="settings.maxSegments")
     parser.add_argument("--dry-action", action="store_true", help="report the action, do not run it")
     parser.add_argument("--gestures", help="path of gestures.json (created with defaults if missing)")

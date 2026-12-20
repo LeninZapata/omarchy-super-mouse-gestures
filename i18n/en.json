@@ -78,5 +78,7 @@
   "section.files": "Files",
   "hint.onOff": "on/off",
   "hint.delete": "delete",
-  "hint.confirmDelete": "confirm delete"
+  "hint.confirmDelete": "confirm delete",
+  "card.diagonals": "Diagonals ↗ ↖ ↘ ↙",
+  "card.diagonals.desc": "Also read diagonal strokes. In the middle of a gesture a diagonal has to be a bit longer, so the rounded corner of an L does not count. Turn it off if an L gesture fails."
 }

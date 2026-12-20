@@ -24,16 +24,22 @@ PanelWindow {
   readonly property real tipLookback: Style.space(18)   // tramo que decide hacia dónde mira la flecha
   property real tipAngle: 0          // grados, 0 = derecha, 90 = abajo (y de pantalla hacia abajo)
   property bool tipKnown: false
+  readonly property bool diagonals: service ? service.settings.diagonals === true : false
   readonly property color lineColor: failed ? Commons.Color.urgent : Commons.Color.accent
 
   // El eje (no el ángulo exacto) del último tramo de al menos `tipLookback` px: así la flecha
-  // dice lo mismo que las teclas y no tiembla con el pulso.
+  // dice lo mismo que las teclas y no tiembla con el pulso. Con diagonales, también a 45° si el
+  // tramo está a ±15° de una diagonal (la misma regla que engine/recognizer.py).
   function updateTip(list) {
     var tip = list[list.length - 1]
     for (var i = list.length - 2; i >= 0; i--) {
       var dx = tip.x - list[i].x, dy = tip.y - list[i].y
       if (Math.abs(dx) + Math.abs(dy) < tipLookback) continue
-      tipAngle = Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 0 : 180) : (dy >= 0 ? 90 : -90)
+      var big = Math.max(Math.abs(dx), Math.abs(dy)), small = Math.min(Math.abs(dx), Math.abs(dy))
+      if (diagonals && small >= big * 0.5774)   // tan(30°)
+        tipAngle = dx >= 0 ? (dy >= 0 ? 45 : -45) : (dy >= 0 ? 135 : -135)
+      else
+        tipAngle = Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 0 : 180) : (dy >= 0 ? 90 : -90)
       tipKnown = true
       return
     }

@@ -8,7 +8,7 @@ import json
 import os
 import re
 
-SEQUENCE_RE = re.compile(r"^[UDLR]{1,10}$")
+SEQUENCE_RE = re.compile(r"^[UDLR9713]{1,10}$")   # 9↗ 7↖ 3↘ 1↙ (diagonales, C3b)
 
 # Catálogo de acciones con nombre. El texto visible de cada id vive en i18n/ (action.<id>).
 BUILTINS = {
@@ -100,7 +100,7 @@ def parse_rule(raw, index: int):
         raise ValueError(f"rule {index}: enabled must be true or false")
     seq = raw.get("sequence")
     if not isinstance(seq, str) or not SEQUENCE_RE.match(seq) or re.search(r"(.)\1", seq):
-        raise ValueError(f"rule {index}: bad sequence {seq!r} (U/D/L/R, no letter twice in a row)")
+        raise ValueError(f"rule {index}: bad sequence {seq!r} (U/D/L/R or 9/7/3/1, no letter twice in a row)")
     app = raw.get("app")
     if app is not None:
         if not isinstance(app, str):

@@ -20,7 +20,7 @@ var RANGES = {
 
 // Lo que la ventana de ajustes (y el menú del icono) puede cambiar con setSetting. `enabled`,
 // `devices` y el atajo tienen su propio camino en Service.qml.
-var EDITABLE = ["hudStyle", "hudScale", "hudFailMs", "moveThreshold", "segmentMin", "maxSegments"]
+var EDITABLE = ["hudStyle", "hudScale", "hudFailMs", "moveThreshold", "segmentMin", "maxSegments", "diagonals"]
 
 // Cuánto mueve cada −/+ de la ventana (sin campos de texto: decisión de la C, 2026-12-20).
 var STEPS = { moveThreshold: 2, segmentMin: 5, maxSegments: 1, hudFailMs: 100, hudScale: 10 }
@@ -36,6 +36,7 @@ function defaults() {
     hudFailMs: 700,
     hudScale: 100,
     passthroughApps: [],
+    diagonals: true,
     emergencyShortcut: "SUPER + CTRL + ALT + G"
   }
 }
@@ -78,6 +79,7 @@ function normalize(raw) {
     devices: normalizeDevices(raw.devices),
     passthroughApps: normalizeApps(raw.passthroughApps),
     hudStyle: HUD_STYLES.indexOf(raw.hudStyle) >= 0 ? raw.hudStyle : d.hudStyle,
+    diagonals: raw.diagonals !== false,
     emergencyShortcut: isChord(raw.emergencyShortcut) ? raw.emergencyShortcut.trim() : d.emergencyShortcut
   }
   for (var key in RANGES) s[key] = inRange(key, raw[key]) ? raw[key] : d[key]
@@ -115,5 +117,7 @@ function engineArgs(s, gesturesPath) {
           "--segment-min", String(s.segmentMin),
           "--max-segments", String(s.maxSegments),
           "--gestures", gesturesPath,
-          "--passthrough-json", JSON.stringify(s.passthroughApps)].concat(showsTrail(s.hudStyle) ? ["--points"] : [])
+          "--passthrough-json", JSON.stringify(s.passthroughApps)]
+    .concat(showsTrail(s.hudStyle) ? ["--points"] : [])
+    .concat(s.diagonals ? ["--diagonals"] : [])
 }

@@ -318,6 +318,32 @@ class RecordGesture(EngineHarness):
         self.assertEqual(evs[-1], {"ev": "recorded", "seq": "R"})
 
 
+class Diagonals(EngineHarness):
+    """C3b (M2.T1.S4): con --diagonals, ↗ sale como 9 y una L sigue siendo DR."""
+    EXTRA = ["--diagonals"]
+
+    def gesture(self, *moves):
+        self.fake.button(R, True)
+        for dx, dy in moves:
+            self.drag(dx=dx, dy=dy)
+            time.sleep(0.05)
+        self.fake.button(R, False)
+
+    def end_seq(self):
+        evs = [e for e in iter(lambda: self.next_event(0.4), None)]
+        ends = [e for e in evs if e["ev"] == "end"]
+        self.assertEqual(len(ends), 1, evs)
+        return ends[0]["seq"]
+
+    def test_up_right_is_9(self):
+        self.gesture((150, -150))
+        self.assertEqual(self.end_seq(), "9")
+
+    def test_an_l_is_still_dr(self):
+        self.gesture((0, 150), (150, 0))
+        self.assertEqual(self.end_seq(), "DR")
+
+
 class MouseComesBack(EngineHarness):
     """B4 (M1.T3.S3): el ratón se desconecta → `lost`, el motor sigue; vuelve → `ready` again."""
 

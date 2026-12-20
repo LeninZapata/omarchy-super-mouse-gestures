@@ -78,5 +78,7 @@
   "section.files": "Archivos",
   "hint.onOff": "activar/apagar",
   "hint.delete": "borrar",
-  "hint.confirmDelete": "confirmar borrado"
+  "hint.confirmDelete": "confirmar borrado",
+  "card.diagonals": "Diagonales ↗ ↖ ↘ ↙",
+  "card.diagonals.desc": "Leer también trazos en diagonal. En medio de un gesto la diagonal tiene que ser algo más larga, para que la esquina redondeada de una L no cuente. Apágalo si falla algún gesto en L."
 }

@@ -5,7 +5,7 @@
 // tal cual se leyó: solo se toca la regla que se cambia, así sobreviven los campos que la ventana
 // no conoce y las reglas `argv` (que la ventana muestra pero no edita).
 
-var ARROWS = { U: "↑", D: "↓", L: "←", R: "→" }
+var ARROWS = { U: "↑", D: "↓", L: "←", R: "→", "9": "↗", "7": "↖", "3": "↘", "1": "↙" }
 
 // Texto → { doc, error }. error: "" bien · "broken" JSON inválido · "shape" sin lista `rules`.
 // Con error, doc es null y la ventana NO escribe (no se pisa un archivo que Lenin está editando).

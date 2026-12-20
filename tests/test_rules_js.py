@@ -30,6 +30,7 @@ a.equal(R.parse('[]').error, 'shape');
 a.deepEqual(R.parse('').doc.rules, []);
 
 a.equal(R.arrows('DRU'), '↓ → ↑');
+a.equal(R.arrows('U9'), '↑ ↗');
 a.equal(R.appLabel('^google-chrome$'), 'google-chrome');
 a.equal(R.appLabel('^com\\.mitchellh\\.ghostty$'), 'com.mitchellh.ghostty');
 a.equal(R.appLabel('^(foo|bar)$'), '^(foo|bar)$', 'a real regex is shown as it is');

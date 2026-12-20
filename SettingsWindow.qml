@@ -35,7 +35,7 @@ FloatingWindow {
   property string focusArea: "list"
   property int optCursor: 0
   readonly property var rows: tab === "general"
-    ? ["enabled", "hudStyle", "hudScale", "hudFailMs", "moveThreshold", "segmentMin", "maxSegments"].filter(function(r) {
+    ? ["enabled", "hudStyle", "hudScale", "hudFailMs", "diagonals", "moveThreshold", "segmentMin", "maxSegments"].filter(function(r) {
         return (r !== "hudScale" || Settings.showsKeys(settings.hudStyle)) && (r !== "hudFailMs" || settings.hudStyle !== "none")
       })
     : ruleList.map(function(v) { return "rule:" + v.index }).concat(["editJson", "openLog"])
@@ -100,6 +100,7 @@ FloatingWindow {
     if (r.indexOf("rule:") === 0) toggleRule(currentRule(), dir > 0)
     else if (r === "enabled") { if (service && service.settingsLoaded) service.saveEnabled(dir > 0) }
     else if (r === "hudStyle") set("hudStyle", cycle(Settings.HUD_STYLES, settings.hudStyle, dir))
+    else if (r === "diagonals") set("diagonals", dir > 0)
     else if (r !== "" && Settings.EDITABLE.indexOf(r) >= 0) stepKey(r, dir)
   }
 
@@ -426,6 +427,22 @@ FloatingWindow {
             }
 
             PanelSectionHeader { text: win.t("section.recognize").toUpperCase(); foreground: win.fg; fontFamily: win.fontFamily; topPadding: Style.space(10) }
+
+            SettingCard {
+              width: parent.width
+              title: win.t("card.diagonals")
+              description: win.t("card.diagonals.desc")
+              hasCursor: win.currentRow === "diagonals"
+              fontFamily: win.fontFamily
+              ButtonGroup {
+                objectName: "diagonalsGroup"
+                focusable: false
+                options: [{ value: "off", label: win.t("rule.off") }, { value: "on", label: win.t("rule.on") }]
+                value: win.settings.diagonals ? "on" : "off"
+                foreground: win.fg; background: win.bg; accent: win.accent; fontFamily: win.fontFamily; fontSize: Style.font.caption
+                onChanged: function(v) { win.set("diagonals", v === "on") }
+              }
+            }
 
             SettingCard {
               width: parent.width
