@@ -18,6 +18,7 @@ import time
 
 import devices
 import hypr
+from recognizer import Recognizer
 
 
 def cmd_list(as_json: bool) -> int:
@@ -79,9 +80,10 @@ class Capture:
                 arrastre normal hasta soltarlo (no se pierde un arrastre real).
     """
 
-    def __init__(self, out, move_threshold: int, dry_action: bool):
+    def __init__(self, out, move_threshold: int, recognizer: Recognizer, dry_action: bool):
         self.out = out
         self.threshold = move_threshold
+        self.rec = recognizer
         self.dry_action = dry_action
         self.state = "idle"
         self.dx = self.dy = 0
@@ -99,12 +101,14 @@ class Capture:
         elif etype == devices.EV_REL:
             self.out.emit(etype, code, value)
             if self.state == "held" or self.state == "gesture":
-                if code == devices.REL_X:
-                    self.dx += value
-                elif code == devices.REL_Y:
-                    self.dy += value
+                mx, my = (value, 0) if code == devices.REL_X else (0, value) if code == devices.REL_Y else (0, 0)
+                self.dx += mx
+                self.dy += my
                 if self.state == "held" and math.hypot(self.dx, self.dy) > self.threshold:
                     self.state = "gesture"
+                if (mx or my) and self.rec.feed(mx, my):
+                    emit("seq", seq=self.rec.sequence, match=self._match(), x=self.context.get("x"),
+                         y=self.context.get("y"), **{"class": self.context.get("class", "")})
         elif etype in (devices.EV_KEY, devices.EV_SYN):
             self.out.emit(etype, code, value)
         # EV_MSC (scancodes) no se re-emite: el virtual no lo declara y nadie lo usa.
@@ -115,6 +119,7 @@ class Capture:
         if value == 1:
             if self.state == "idle":
                 self.state, self.dx, self.dy = "held", 0, 0
+                self.rec.reset()
                 self.context = hypr.context_at_cursor()
             return
         # value == 0: soltar
@@ -129,12 +134,15 @@ class Capture:
             self.out.emit(devices.EV_KEY, devices.BTN_RIGHT, 0, syn=True)
         self.state = "idle"
 
+    def _match(self):
+        # Hasta el corte A3 (reglas) solo hay un gesto fijo: D = minimizar.
+        return "window.minimize" if self.rec.valid and self.rec.sequence == "D" else None
+
     def _act(self) -> None:
-        # Corte A1: cualquier gesto minimiza la ventana que estaba bajo el cursor al pulsar.
-        # El reconocedor (A2) y las reglas (A3) sustituyen esto.
         address = self.context.get("address", "")
-        argv = ["omarchy-hyprland-window-minimize", address] if address else None
-        emit("end", matched=bool(argv), match="window.minimize" if argv else None,
+        match = self._match()
+        argv = ["omarchy-hyprland-window-minimize", address] if match and address else None
+        emit("end", seq=self.rec.sequence, matched=bool(argv), match=match,
              dx=self.dx, dy=self.dy, address=address, dry=self.dry_action,
              **{"class": self.context.get("class", "")})
         if argv and not self.dry_action:
@@ -179,7 +187,8 @@ def cmd_run(args) -> int:
             fd = os.open(d.path, os.O_RDONLY | os.O_NONBLOCK)
             fds[fd] = d
             devices.grab(fd)
-        cap = Capture(out, args.move_threshold, args.dry_action)
+        cap = Capture(out, args.move_threshold, Recognizer(args.segment_min, args.max_segments),
+                      args.dry_action)
         emit("ready", devices=[{"name": d.name, "phys": d.phys, "event": d.event} for d in chosen])
         while True:
             ready, _, _ = select.select([stop_r, *fds], [], [])
@@ -218,12 +227,14 @@ def main(argv=None) -> int:
     parser.add_argument("--run", action="store_true", help="grab the chosen mice and recognise gestures")
     parser.add_argument("--devices-json", help='settings.devices, e.g. [{"name": "...", "phys": "..."}]')
     parser.add_argument("--move-threshold", type=int, help="settings.moveThreshold")
+    parser.add_argument("--segment-min", type=int, help="settings.segmentMin")
+    parser.add_argument("--max-segments", type=int, help="settings.maxSegments")
     parser.add_argument("--dry-action", action="store_true", help="report the action, do not run it")
     args = parser.parse_args(argv)
     if args.run:
         # Los valores los decide Settings.js (un solo sitio): aquí no hay defectos.
-        if args.devices_json is None or args.move_threshold is None:
-            parser.error("--run needs --devices-json and --move-threshold")
+        if None in (args.devices_json, args.move_threshold, args.segment_min, args.max_segments):
+            parser.error("--run needs --devices-json, --move-threshold, --segment-min, --max-segments")
         return cmd_run(args)
     if args.list:
         return cmd_list(args.json)

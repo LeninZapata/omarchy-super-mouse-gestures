@@ -7,10 +7,12 @@ Correr: python3 -m unittest tests.test_capture -v   (desde la raíz del proyecto
 
 import json
 import os
+import queue
 import select
 import signal
 import subprocess
 import sys
+import threading
 import time
 import unittest
 
@@ -30,9 +32,12 @@ class EngineOnFakeMouse(unittest.TestCase):
         wanted = json.dumps([{"name": devices.TEST_NAME, "phys": ""}])
         self.proc = subprocess.Popen(
             [sys.executable, os.path.join(ROOT, "engine", "main.py"), "--run", "--include-test",
-             "--devices-json", wanted, "--move-threshold", "12", "--dry-action"],
+             "--devices-json", wanted, "--move-threshold", "12", "--segment-min", "40",
+             "--max-segments", "6", "--dry-action"],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        self.lines = []
+        # Un hilo lee stdout: con select sobre un pipe con búfer se pierden líneas ya leídas.
+        self.events = queue.Queue()
+        threading.Thread(target=self._pump, daemon=True).start()
         first = self.next_event(3.0)
         self.assertEqual(first and first["ev"], "ready", f"engine did not start: {first} {self.stderr()}")
         virt = devices.wait_for(devices.VIRTUAL_NAME)
@@ -53,12 +58,15 @@ class EngineOnFakeMouse(unittest.TestCase):
     def stderr(self):
         return self.proc.stderr.read() if self.proc.poll() is not None else ""
 
+    def _pump(self):
+        for line in self.proc.stdout:
+            self.events.put(json.loads(line))
+
     def next_event(self, timeout=1.0):
-        ready, _, _ = select.select([self.proc.stdout], [], [], timeout)
-        if not ready:
+        try:
+            return self.events.get(timeout=timeout)
+        except queue.Empty:
             return None
-        line = self.proc.stdout.readline()
-        return json.loads(line) if line else None
 
     def virtual_output(self, quiet=0.25):
         """Todo lo que sacó el virtual hasta que se queda callado; sin SYN."""
@@ -107,8 +115,20 @@ class EngineOnFakeMouse(unittest.TestCase):
         out = self.virtual_output()
         self.assertEqual(self.buttons(out), [], "no right button may reach the apps")
         self.assertEqual(self.rel_sum(out, devices.REL_Y), 200, "the cursor still moves")
+        seq = self.next_event()
+        self.assertEqual((seq["ev"], seq["seq"], seq["match"]), ("seq", "D", "window.minimize"))
         ev = self.next_event()
-        self.assertEqual((ev["ev"], ev["dy"], ev["dry"]), ("end", 200, True))
+        self.assertEqual((ev["ev"], ev["seq"], ev["dy"], ev["dry"]), ("end", "D", 200, True))
+
+    def test_sequence_is_reported_letter_by_letter(self):
+        self.fake.button(R, True)
+        self.drag(dy=150)
+        self.drag(dx=150)
+        self.fake.button(R, False)
+        self.virtual_output()
+        evs = [self.next_event() for _ in range(3)]
+        self.assertEqual([(e["ev"], e["seq"]) for e in evs], [("seq", "D"), ("seq", "DR"), ("end", "DR")])
+        self.assertFalse(evs[2]["matched"], "DR has no action yet: red border")
 
     def test_everything_else_passes_untouched(self):
         self.fake.emit(devices.EV_REL, devices.REL_WHEEL, -1)
@@ -133,7 +153,8 @@ class EngineOnFakeMouse(unittest.TestCase):
         self.fake.button(R, False)
         out = self.virtual_output()
         self.assertEqual(self.buttons(out), [(R, 1), (L, 1), (L, 0), (R, 0)])
-        self.assertEqual(self.next_event()["ev"], "cancel")
+        evs = [self.next_event() for _ in range(2)]
+        self.assertEqual([e["ev"] for e in evs], ["seq", "cancel"])
 
     def test_sigterm_releases_the_mouse(self):
         self.proc.send_signal(signal.SIGTERM)
