@@ -213,6 +213,7 @@ Item {
   // ------------------------------------------------------------- las teclas
   // La capa del HUD vive aquí y escucha engineEvent (Hud.qml).
   Hud { service: root }
+  Trail { service: root }
 
   // ------------------------------------------------------------------ avisos
   function notify(key, detail) {

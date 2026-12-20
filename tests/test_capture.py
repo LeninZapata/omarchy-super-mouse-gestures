@@ -30,6 +30,7 @@ L = devices.BTN_LEFT
 class EngineOnFakeMouse(unittest.TestCase):
     # La ventana «bajo el cursor» es fija: el resultado no depende del escritorio de Lenin.
     CONTEXT = {"x": 100, "y": 100, "address": "0xtest", "class": "test.app", "workspace": "1"}
+    EXTRA = []   # argumentos de más (TrailPoints añade --points)
 
     def gestures_path(self):
         # Reglas por defecto en una carpeta temporal: el gestures.json de Lenin no se toca.
@@ -44,7 +45,7 @@ class EngineOnFakeMouse(unittest.TestCase):
              "--devices-json", wanted, "--move-threshold", "12", "--segment-min", "40",
              "--max-segments", "6", "--dry-action", "--gestures", self.gestures_path(),
              "--fake-context", json.dumps(self.CONTEXT),
-             "--virtual-name", devices.TEST_VIRTUAL_NAME],
+             "--virtual-name", devices.TEST_VIRTUAL_NAME, *self.EXTRA],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         # Un hilo lee stdout: con select sobre un pipe con búfer se pierden líneas ya leídas.
         self.events = queue.Queue()
@@ -186,6 +187,51 @@ class EngineOnFakeMouse(unittest.TestCase):
         self.proc.send_signal(signal.SIGTERM)
         self.assertEqual(self.proc.wait(3), 0)
         self.assertEqual(self.buttons(self.virtual_output()), [])
+
+
+
+class TrailPoints(EngineOnFakeMouse):
+    """--points (B2): además de todas las pruebas de arriba (la raya no cambia la captura), los
+    puntos salen solo durante el gesto, empiezan donde se pulsó y nunca llegan después de soltar."""
+    EXTRA = ["--points"]
+
+    def next_event(self, timeout=1.0, points=False):
+        # Las pruebas heredadas no esperan puntos: se apartan salvo que se pidan.
+        end = time.monotonic() + timeout
+        while (left := end - time.monotonic()) > 0:
+            ev = super().next_event(left)
+            if ev is None or points or ev["ev"] != "point":
+                return ev
+        return None
+
+    def events_until(self, kind, timeout=2.0):
+        got = []
+        while (ev := self.next_event(timeout, points=True)) is not None:
+            got.append(ev)
+            if ev["ev"] == kind:
+                break
+        return got
+
+    def test_points_follow_the_gesture_and_stop_at_release(self):
+        self.fake.button(R, True)
+        self.drag(dy=120)
+        time.sleep(0.1)
+        self.drag(dx=120)
+        time.sleep(0.1)
+        self.fake.button(R, False)
+        got = self.events_until("end")
+        points = [(e["x"], e["y"]) for e in got if e["ev"] == "point"]
+        self.assertEqual(points[0], (100, 100), "the trail starts where the button went down")
+        self.assertIn((100, 220), points)
+        self.assertEqual(points[-1], (220, 220))
+        self.assertEqual(got[-1]["ev"], "end")
+        time.sleep(0.2)
+        self.assertIsNone(self.next_event(0.2, points=True), "no point after the release")
+
+    def test_a_click_sends_no_points(self):
+        self.fake.button(R, True)
+        self.fake.button(R, False)
+        self.assertEqual([e["ev"] for e in self.events_until("click")], ["click"])
 
 
 if __name__ == "__main__":

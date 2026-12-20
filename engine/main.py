@@ -14,6 +14,7 @@ import os
 import select
 import signal
 import sys
+import threading
 import time
 
 import devices
@@ -66,13 +67,60 @@ def cmd_probe(seconds: float, include_test: bool) -> int:
     return 0 if pick else 1
 
 
+_emit_lock = threading.Lock()   # los puntos de la raya salen de otro hilo
+
+
 def emit(ev: str, **fields) -> None:
     """Un evento para el servicio QML: una línea JSON por stdout (DATOS.md, «Mensajes»)."""
     line = json.dumps({"ev": ev, **fields})
-    print(line, flush=True)
+    with _emit_lock:
+        print(line, flush=True)
     if ev in ("error", "ready"):
         # stderr = engine.log (lo recoge el servicio): queda rastro de arranques y fallos.
         print(time.strftime("%H:%M:%S ") + line, file=sys.stderr, flush=True)
+
+
+class PointFeed(threading.Thread):
+    """Puntos de la raya (`hudStyle: "trail"`, ESQUEMA M3.T4.S2): la posición REAL del cursor ~60
+    veces por segundo mientras dura el gesto. Va en un hilo para que una consulta lenta a Hyprland
+    nunca frene el ratón; los deltas no sirven porque la aceleración los desvía de lo que se ve.
+    Cada gesto tiene su número (`gen`): un punto de un gesto ya terminado no se emite nunca."""
+
+    INTERVAL = 1 / 60
+
+    def __init__(self, where):
+        super().__init__(daemon=True)
+        self.where = where          # () → (x, y) o None
+        self.gen = 0
+        self.active = threading.Event()
+        self.lock = threading.Lock()
+
+    def begin(self, x, y) -> None:
+        with self.lock:
+            self.gen += 1
+            self.last = (x, y) if x is not None and y is not None else None
+            if self.last:
+                emit("point", x=x, y=y)
+            self.active.set()
+
+    def end(self) -> None:
+        with self.lock:
+            self.gen += 1
+            self.active.clear()
+
+    def run(self) -> None:
+        while True:
+            self.active.wait()
+            gen = self.gen
+            try:
+                pos = self.where()
+            except (OSError, ValueError, KeyError, TypeError):
+                pos = None
+            with self.lock:
+                if pos and gen == self.gen and self.active.is_set() and pos != self.last:
+                    self.last = pos
+                    emit("point", x=pos[0], y=pos[1])
+            time.sleep(self.INTERVAL)
 
 
 class Capture:
@@ -86,7 +134,7 @@ class Capture:
     """
 
     def __init__(self, out, move_threshold: int, recognizer: Recognizer, ruleset, dry_action: bool,
-                 fake_context=None):
+                 fake_context=None, points: bool = False):
         self.out = out
         self.threshold = move_threshold
         self.rec = recognizer
@@ -96,6 +144,22 @@ class Capture:
         self.state = "idle"
         self.dx = self.dy = 0
         self.context = {}
+        self.feed = None
+        if points:
+            self.feed = PointFeed(self._fake_point if fake_context else self._cursor)
+            self.feed.start()
+
+    def _cursor(self):
+        pos = hypr.query("cursorpos")
+        return pos["x"], pos["y"]
+
+    def _fake_point(self):
+        # Pruebas: el cursor no se mueve (el test toma el virtual), así que el punto sale de los deltas.
+        return self.context["x"] + self.dx, self.context["y"] + self.dy
+
+    def _stop_points(self) -> None:
+        if self.feed:
+            self.feed.end()
 
     def handle(self, etype: int, code: int, value: int) -> None:
         if etype == devices.EV_KEY and code == devices.BTN_RIGHT:
@@ -104,6 +168,7 @@ class Capture:
             # Otro botón con el derecho retenido: se devuelve el derecho y se sigue normal.
             self.out.emit(devices.EV_KEY, devices.BTN_RIGHT, 1, syn=True)
             self.state = "passthru"
+            self._stop_points()
             emit("cancel")
             self.out.emit(etype, code, value)
         elif etype == devices.EV_REL:
@@ -114,6 +179,8 @@ class Capture:
                 self.dy += my
                 if self.state == "held" and math.hypot(self.dx, self.dy) > self.threshold:
                     self.state = "gesture"
+                    if self.feed:
+                        self.feed.begin(self.context.get("x"), self.context.get("y"))
                 if (mx or my) and self.rec.feed(mx, my):
                     rule = self._rule()
                     emit("seq", seq=self.rec.sequence, x=self.context.get("x"), y=self.context.get("y"),
@@ -142,6 +209,7 @@ class Capture:
             self.out.emit(devices.EV_KEY, devices.BTN_RIGHT, 0, syn=True)
             emit("click")
         elif self.state == "gesture":
+            self._stop_points()
             self._act()
         elif self.state == "passthru":
             self.out.emit(devices.EV_KEY, devices.BTN_RIGHT, 0, syn=True)
@@ -170,6 +238,7 @@ class Capture:
         # retenido (held/gesture) el virtual nunca lo pulsó, así que no sale ningún clic.
         if self.state == "passthru":
             self.out.emit(devices.EV_KEY, devices.BTN_RIGHT, 0, syn=True)
+        self._stop_points()
         self.state = "idle"
 
 
@@ -210,7 +279,7 @@ def cmd_run(args) -> int:
             emit("error", msg=msg)
         cap = Capture(out, args.move_threshold, Recognizer(args.segment_min, args.max_segments),
                       ruleset, args.dry_action,
-                      json.loads(args.fake_context) if args.fake_context else None)
+                      json.loads(args.fake_context) if args.fake_context else None, args.points)
         emit("ready", devices=[{"name": d.name, "phys": d.phys, "event": d.event} for d in chosen])
         while True:
             ready, _, _ = select.select([stop_r, *fds], [], [])
@@ -268,6 +337,7 @@ def main(argv=None) -> int:
     parser.add_argument("--max-segments", type=int, help="settings.maxSegments")
     parser.add_argument("--dry-action", action="store_true", help="report the action, do not run it")
     parser.add_argument("--gestures", help="path of gestures.json (created with defaults if missing)")
+    parser.add_argument("--points", action="store_true", help="emit cursor points during a gesture (trail)")
     # Pruebas: un virtual con otro nombre, para que el test nunca tome el del motor real.
     parser.add_argument("--virtual-name", default=devices.VIRTUAL_NAME, help=argparse.SUPPRESS)
     parser.add_argument("--fake-context", help=argparse.SUPPRESS)  # pruebas: JSON {x,y,address,class,workspace}
