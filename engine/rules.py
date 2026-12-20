@@ -17,6 +17,37 @@ BUILTINS = {
     "workspace.next": ["hyprctl", "dispatch", 'hl.dsp.focus({ workspace = "r+1" })'],
 }
 
+# Atajo de teclado: «CTRL + SHIFT + TAB». Modificadores de Hyprland + una tecla (nombre xkb: T, F5,
+# TAB, END, Page_Up…). Solo letras, cifras y _ en la tecla: va dentro de una cadena Lua.
+MODIFIERS = ("SUPER", "CTRL", "ALT", "SHIFT")   # orden fijo, el habitual al leerlo
+KEY_RE = re.compile(r"^[A-Za-z0-9_]{1,24}$")
+KEY_UP_MS = 50   # soltar a los 50 ms, como Omarchy (clipboard.lua): send_shortcut a veces deja teclas pegadas
+
+
+def parse_shortcut(text):
+    """«CTRL + T» → ("CTRL", "T"), o ValueError. Los modificadores en orden fijo, sin repetir."""
+    if not isinstance(text, str):
+        raise ValueError("shortcut must be a string like \"CTRL + T\"")
+    parts = [p.strip() for p in text.split("+")]
+    if not parts or not all(parts):
+        raise ValueError(f"bad shortcut {text!r}")
+    key, mods = parts[-1], [p.upper() for p in parts[:-1]]
+    if key.upper() in MODIFIERS or not KEY_RE.match(key):
+        raise ValueError(f"bad shortcut key {key!r}")
+    if any(m not in MODIFIERS for m in mods) or len(set(mods)) != len(mods):
+        raise ValueError(f"bad shortcut modifiers in {text!r} (SUPER, CTRL, ALT, SHIFT)")
+    return " ".join(m for m in MODIFIERS if m in mods), key
+
+
+def shortcut_lua(mods: str, key: str, address: str) -> str:
+    """Pulsar y soltar el atajo en la ventana `address` (o en la del foco si no se sabe cuál)."""
+    target = f', window = "address:{address}"' if re.match(r"^0x[0-9a-fA-F]+$", address or "") else ""
+    press = f'{{ mods = "{mods}", key = "{key}", state = "%s"{target} }}'
+    return (f'hl.dispatch(hl.dsp.send_key_state({press % "down"})) '
+            f'hl.timer(function() hl.dispatch(hl.dsp.send_key_state({press % "up"})) end, '
+            f'{{ timeout = {KEY_UP_MS}, type = "oneshot" }})')
+
+
 DEFAULT_FILE = {
     "version": 1,
     "rules": [
@@ -30,20 +61,28 @@ DEFAULT_FILE = {
 
 
 class Rule:
-    def __init__(self, sequence, app, argv, builtin, label):
+    def __init__(self, sequence, app, argv, builtin, label, shortcut=None):
         self.sequence = sequence
         self.app = app              # regex compilada o None (= global)
         self.argv = argv            # lista de argumentos con marcadores {address} {class} {workspace}
         self.builtin = builtin      # id del catálogo o None
         self.label = label
+        self.shortcut = shortcut    # (mods, key) o None
 
     def command(self, context: dict) -> list:
+        if self.shortcut:
+            # El Lua se arma aquí y no con marcadores: sus llaves chocarían con str.format.
+            return ["hyprctl", "eval", shortcut_lua(*self.shortcut, str(context.get("address") or ""))]
         values = {k: str(context.get(k) or "") for k in ("address", "class", "workspace")}
         return [arg.format_map(_Missing(values)) for arg in self.argv]
 
     def describe(self) -> dict:
         """Lo que va en los eventos: el HUD traduce `match` si es un builtin, o usa `label`."""
-        return {"match": self.builtin, "label": self.label or (None if self.builtin else self.argv[0])}
+        if self.shortcut:
+            fallback = " + ".join(self.shortcut[0].split() + [self.shortcut[1]])
+        else:
+            fallback = None if self.builtin else self.argv[0]
+        return {"match": self.builtin, "label": self.label or fallback}
 
 
 class _Missing(dict):
@@ -72,7 +111,7 @@ def parse_rule(raw, index: int):
     kinds = [k for k in ("builtin", "argv", "shortcut") if isinstance(action, dict) and k in action]
     if len(kinds) != 1:
         raise ValueError(f"rule {index}: action needs exactly one of builtin, argv, shortcut")
-    builtin = None
+    builtin = shortcut = None
     if kinds[0] == "builtin":
         builtin = action["builtin"]
         if builtin not in BUILTINS:
@@ -83,11 +122,15 @@ def parse_rule(raw, index: int):
         if not (isinstance(argv, list) and argv and all(isinstance(a, str) and a for a in argv)):
             raise ValueError(f"rule {index}: argv must be a non-empty list of strings")
     else:
-        raise ValueError(f"rule {index}: shortcut actions are not supported yet")
+        try:
+            shortcut = parse_shortcut(action["shortcut"])
+        except ValueError as e:
+            raise ValueError(f"rule {index}: {e}") from None
+        argv = ["hyprctl", "eval"]
     label = raw.get("label")
     if label is not None and not isinstance(label, str):
         raise ValueError(f"rule {index}: label must be a string")
-    return Rule(seq, app, argv, builtin, label)
+    return Rule(seq, app, argv, builtin, label, shortcut)
 
 
 def parse_file(data) -> tuple:

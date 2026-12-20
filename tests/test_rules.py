@@ -67,6 +67,40 @@ class ChooseTest(unittest.TestCase):
         self.assertEqual(rs[0].command({"class": "x"}), ["echo", "{nope}", "x"])
 
 
+class ShortcutTest(unittest.TestCase):
+    """Acción `shortcut` (B1): teclas a la ventana bajo el cursor por `hyprctl eval`."""
+
+    def rule(self, text):
+        rs, errors = rules.parse_file({"rules": [{"sequence": "DR", "app": None, "action": {"shortcut": text}}]})
+        return rs[0] if rs else errors
+
+    def test_modifiers_in_fixed_order(self):
+        self.assertEqual(rules.parse_shortcut("shift + ctrl + Tab"), ("CTRL SHIFT", "Tab"))
+        self.assertEqual(rules.parse_shortcut("F5"), ("", "F5"))
+
+    def test_bad_shortcuts_are_rejected(self):
+        for bad in ["", "CTRL +", "CTRL + CTRL + T", "HYPER + T", "CTRL + SHIFT", 'CTRL + "T', "CTRL, T", 5]:
+            with self.assertRaises(ValueError, msg=bad):
+                rules.parse_shortcut(bad)
+
+    def test_press_and_release_in_the_window_under_the_cursor(self):
+        argv = self.rule("CTRL + T").command({"address": "0x55c9"})
+        self.assertEqual(argv[:2], ["hyprctl", "eval"])
+        self.assertEqual(argv[2].count('mods = "CTRL", key = "T"'), 2)
+        self.assertIn('state = "down", window = "address:0x55c9"', argv[2])
+        self.assertIn('state = "up", window = "address:0x55c9"', argv[2])
+        self.assertIn("timeout = 50", argv[2])
+
+    def test_no_window_known_goes_to_the_focused_one(self):
+        lua = self.rule("CTRL + T").command({"address": ""})[2]
+        self.assertNotIn("window =", lua)
+        # Una dirección rara nunca entra en el Lua.
+        self.assertNotIn("window =", self.rule("CTRL + T").command({"address": '0x1" }) os.exit() --'})[2])
+
+    def test_label_falls_back_to_the_keys(self):
+        self.assertEqual(self.rule("ctrl + shift + t").describe(), {"match": None, "label": "CTRL + SHIFT + t"})
+
+
 class RuleSetTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
