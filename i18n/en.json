@@ -7,5 +7,8 @@
   "notify.crashed": "Mouse gestures stopped after an error. The mouse works as usual. Details in engine.log.",
   "bar.tooltipOn": "Mouse gestures: on — click to turn off",
   "bar.tooltipOff": "Mouse gestures: off — click to turn on",
-  "notify.shortcutConflict": "The emergency shortcut is already used by another binding; it was not set:"
+  "notify.shortcutConflict": "The emergency shortcut is already used by another binding; it was not set:",
+  "action.window.minimize": "Minimize",
+  "action.workspace.previous": "Previous workspace",
+  "action.workspace.next": "Next workspace"
 }

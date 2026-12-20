@@ -208,6 +208,10 @@ Item {
     onTriggered: if (root.settingsLoaded) { root.appliedShortcuts = []; root.applyShortcut() }
   }
 
+  // ------------------------------------------------------------- las teclas
+  // La capa del HUD vive aquí y escucha engineEvent (Hud.qml).
+  Hud { service: root }
+
   // ------------------------------------------------------------------ avisos
   function notify(key, detail) {
     lastNotice = key

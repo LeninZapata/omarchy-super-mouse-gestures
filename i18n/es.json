@@ -7,5 +7,8 @@
   "notify.crashed": "Los gestos del ratón se pararon por un error. El ratón funciona como siempre. Detalles en engine.log.",
   "bar.tooltipOn": "Gestos del ratón: encendidos — clic para apagar",
   "bar.tooltipOff": "Gestos del ratón: apagados — clic para encender",
-  "notify.shortcutConflict": "El atajo de emergencia ya lo usa otro binding; no se puso:"
+  "notify.shortcutConflict": "El atajo de emergencia ya lo usa otro binding; no se puso:",
+  "action.window.minimize": "Minimizar",
+  "action.workspace.previous": "Workspace anterior",
+  "action.workspace.next": "Workspace siguiente"
 }
