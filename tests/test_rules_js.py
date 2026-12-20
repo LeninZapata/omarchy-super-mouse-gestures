@@ -1,0 +1,79 @@
+"""Rules.js (QML, ES5 puro) probado con node: leer, agrupar, activar/desactivar y borrar reglas
+sin perder lo que la ventana no conoce."""
+import os
+import shutil
+import subprocess
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+SCRIPT = r"""
+const fs = require('fs'), a = require('assert');
+const R = new Function(fs.readFileSync(process.argv[1], 'utf8').replace('.pragma library', '') +
+  ';return {parse, serialize, arrows, appLabel, groups, flat, withEnabled, withoutRule, fingerprint}')();
+
+const text = JSON.stringify({
+  version: 1, extra: {keep: true},
+  rules: [
+    {sequence: 'D', app: null, action: {builtin: 'window.minimize'}},
+    {sequence: 'DR', app: '^google-chrome$', label: 'Close tab', action: {shortcut: 'CTRL + W'}, note: 'mine'},
+    {sequence: 'D', app: '^com\\.mitchellh\\.ghostty$', action: {argv: ['notify-send', 'x', '{class}']}},
+    {sequence: 'L', app: null, action: {builtin: 'workspace.previous'}, enabled: false},
+    {sequence: 'RD', app: '^google-chrome$', action: {shortcut: 'F5'}}
+  ]
+});
+const p = R.parse(text);
+a.equal(p.error, '');
+a.equal(R.parse('{bad').error, 'broken');
+a.equal(R.parse('{"rules": 3}').error, 'shape');
+a.equal(R.parse('[]').error, 'shape');
+a.deepEqual(R.parse('').doc.rules, []);
+
+a.equal(R.arrows('DRU'), '↓ → ↑');
+a.equal(R.appLabel('^google-chrome$'), 'google-chrome');
+a.equal(R.appLabel('^com\\.mitchellh\\.ghostty$'), 'com.mitchellh.ghostty');
+a.equal(R.appLabel('^(foo|bar)$'), '^(foo|bar)$', 'a real regex is shown as it is');
+a.equal(R.appLabel(null), '');
+
+const g = R.groups(p.doc);
+a.deepEqual(g.map(x => x.appLabel), ['', 'google-chrome', 'com.mitchellh.ghostty']);
+a.deepEqual(g[0].items.map(v => v.index), [0, 3], 'globals first, file order kept');
+a.deepEqual(g[1].items.map(v => v.index), [1, 4]);
+a.equal(g[2].items[0].actionKind, 'argv');
+a.equal(g[2].items[0].actionValue, 'notify-send x {class}');
+a.equal(g[0].items[1].enabled, false);
+a.deepEqual(R.flat(p.doc).map(v => v.index), [0, 3, 1, 4, 2]);
+
+// apagar y encender: solo cambia esa regla; al encender se quita la clave
+const k1 = R.fingerprint(p.doc.rules[1]);
+const off = R.withEnabled(p.doc, 1, k1, false);
+a.equal(off.rules[1].enabled, false);
+a.equal(off.rules[1].note, 'mine', 'unknown rule fields survive');
+a.deepEqual(off.extra, {keep: true}, 'unknown top-level fields survive');
+a.deepEqual(off.rules[2], p.doc.rules[2], 'argv rule untouched');
+a.equal(p.doc.rules[1].enabled, undefined, 'the input is not mutated');
+const on = R.withEnabled(off, 1, R.fingerprint(off.rules[1]), true);
+a.equal(R.serialize(on), R.serialize(p.doc), 'back on = the file as it was');
+
+// la regla cambió por debajo: no se toca nada
+a.equal(R.withEnabled(p.doc, 1, R.fingerprint(p.doc.rules[0]), false), null);
+a.equal(R.withoutRule(p.doc, 9, k1), null);
+
+const del = R.withoutRule(p.doc, 1, k1);
+a.equal(del.rules.length, 4);
+a.equal(del.rules[1].action.argv[0], 'notify-send');
+a.deepEqual(del.extra, {keep: true});
+a.ok(R.serialize(del).endsWith('}\n'));
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "node not installed")
+class RulesJs(unittest.TestCase):
+    def test_rules_js(self):
+        r = subprocess.run(["node", "-e", SCRIPT, os.path.join(ROOT, "Rules.js")],
+                           capture_output=True, text=True, timeout=20)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

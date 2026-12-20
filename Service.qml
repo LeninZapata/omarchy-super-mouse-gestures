@@ -5,6 +5,7 @@ import Quickshell.Hyprland
 import qs.Commons as Commons
 import "Settings.js" as Settings
 import "Shortcut.js" as Shortcut
+import "Rules.js" as Rules
 
 // Servicio del plugin: vive mientras el shell corre (keepLoaded). Es el dueño del proceso del
 // motor (engine/main.py) y de settings.json (DATOS.md). El motor es su proceso hijo: si el
@@ -96,6 +97,47 @@ Item {
     reconcile()
   }
 
+  // ----------------------------------------------------- reglas (gestures.json)
+  // La ventana lee y escribe el archivo ENTERO (Rules.js conserva lo que no conoce). El motor lo
+  // relee solo cuando cambia su fecha. Con el archivo roto no se escribe nada: se dice y se espera.
+  property var gesturesDoc: null
+  property string gesturesError: ""       // "" · "broken" · "shape" · "missing"
+  property int gesturesRevision: 0        // sube con cada lectura: la ventana se refresca con él
+
+  FileView {
+    id: gesturesFile
+    path: root.storageReady ? root.gesturesPath : ""
+    watchChanges: true
+    atomicWrites: true
+    printErrors: false
+    onLoaded: root.applyGesturesText(text())
+    onLoadFailed: if (root.storageReady) { root.gesturesDoc = null; root.gesturesError = "missing"; root.gesturesRevision++ }
+    onFileChanged: reload()
+  }
+
+  function applyGesturesText(raw) {
+    var p = Rules.parse(raw)
+    gesturesDoc = p.doc
+    gesturesError = p.error
+    gesturesRevision++
+  }
+
+  function saveGestures(doc) {
+    if (!doc) return false
+    gesturesDoc = doc
+    gesturesRevision++
+    gesturesFile.setText(Rules.serialize(doc))
+    return true
+  }
+
+  // index + key (Rules.fingerprint): si la regla ya no es la que la ventana veía, no se toca.
+  function setRuleEnabled(index, key, on) {
+    return gesturesError === "" && saveGestures(Rules.withEnabled(gesturesDoc, index, key, on))
+  }
+  function deleteRule(index, key) {
+    return gesturesError === "" && saveGestures(Rules.withoutRule(gesturesDoc, index, key))
+  }
+
   // ------------------------------------------------------------------ motor
   // Lleva el proceso al estado que piden los ajustes. Se llama tras cada cambio.
   function reconcile() {
@@ -151,6 +193,8 @@ Item {
     eventCount++
     if (ev.ev === "ready") {
       engineReady = true
+      // El motor crea gestures.json si faltaba: se vuelve a leer.
+      if (gesturesError === "missing") gesturesFile.reload()
       if (ev.again) notify("notify.mouseBack", "")
     } else if (ev.ev === "lost") {
       notify("notify.mouseLost", "")
@@ -334,6 +378,16 @@ Item {
         language: Commons.I18n.language,
         name: strings.t("plugin.name")
       })
+    }
+
+    // Reglas como las ve la ventana (para las autopruebas).
+    function rules(): string {
+      return JSON.stringify({ error: root.gesturesError, rules: root.gesturesDoc ? Rules.flat(root.gesturesDoc) : [] })
+    }
+    function ruleEnabled(index: string, on: string): string {
+      var i = parseInt(index), doc = root.gesturesDoc
+      if (!doc || !(i >= 0 && i < doc.rules.length)) return "error: no rule " + index
+      return root.setRuleEnabled(i, Rules.fingerprint(doc.rules[i]), on === "true" || on === "on" || on === "1") ? "ok" : "error"
     }
 
     function openSettings(): string { root.openSettings(); return "ok" }

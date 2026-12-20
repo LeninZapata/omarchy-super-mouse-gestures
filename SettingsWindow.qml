@@ -4,6 +4,7 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 import "Settings.js" as Settings
+import "Rules.js" as Rules
 
 // Ventana de ajustes (M7.T1), con la piel de super-workspace-lock: pestañas, tarjetas de ajuste
 // y pie de teclas. No guarda nada por sí misma: cada cambio va al servicio (setSetting /
@@ -37,8 +38,35 @@ FloatingWindow {
     ? ["enabled", "hudStyle", "hudScale", "hudFailMs", "moveThreshold", "segmentMin", "maxSegments"].filter(function(r) {
         return (r !== "hudScale" || Settings.showsKeys(settings.hudStyle)) && (r !== "hudFailMs" || settings.hudStyle !== "none")
       })
-    : ["editJson", "openLog"]
+    : ruleList.map(function(v) { return "rule:" + v.index }).concat(["editJson", "openLog"])
   readonly property string currentRow: focusArea === "options" ? (rows[Math.min(optCursor, rows.length - 1)] || "") : ""
+
+  // Reglas de gestures.json (Rules.js). gesturesRevision sube con cada lectura o escritura.
+  readonly property var ruleGroups: { var r = service ? service.gesturesRevision : 0; return service && service.gesturesDoc ? Rules.groups(service.gesturesDoc) : [] }
+  readonly property var ruleList: { var r = service ? service.gesturesRevision : 0; return service && service.gesturesDoc ? Rules.flat(service.gesturesDoc) : [] }
+  readonly property string gesturesError: service ? service.gesturesError : ""
+  // Borrar pide dos pasos: el primero arma (el botón cambia a «¿Borrar?»), el segundo borra.
+  property int armedDelete: -1
+  onCurrentRowChanged: armedDelete = -1
+
+  function ruleAt(index) {
+    for (var i = 0; i < ruleList.length; i++) if (ruleList[i].index === index) return ruleList[i]
+    return null
+  }
+  function actionText(v) {
+    if (v.actionKind === "builtin") { var k = "action." + v.actionValue, s = t(k); return s === k ? v.actionValue : s }
+    if (v.actionKind === "shortcut") return t("rule.keys").arg(v.actionValue)
+    if (v.actionKind === "argv") return t("rule.command").arg(v.actionValue)
+    return t("rule.unknown")
+  }
+  function toggleRule(v, on) { if (service && v) service.setRuleEnabled(v.index, v.key, on) }
+  function pressDelete(v) {
+    if (!service || !v) return
+    if (armedDelete !== v.index) { armedDelete = v.index; return }
+    armedDelete = -1
+    service.deleteRule(v.index, v.key)
+  }
+  function currentRule() { return currentRow.indexOf("rule:") === 0 ? ruleAt(parseInt(currentRow.slice(5))) : null }
 
   title: t("settings.title")
   color: bg
@@ -69,7 +97,8 @@ FloatingWindow {
   // ←/→ sobre la tarjeta actual: lo mismo que los botones.
   function changeRow(dir) {
     var r = currentRow
-    if (r === "enabled") { if (service && service.settingsLoaded) service.saveEnabled(dir > 0) }
+    if (r.indexOf("rule:") === 0) toggleRule(currentRule(), dir > 0)
+    else if (r === "enabled") { if (service && service.settingsLoaded) service.saveEnabled(dir > 0) }
     else if (r === "hudStyle") set("hudStyle", cycle(Settings.HUD_STYLES, settings.hudStyle, dir))
     else if (r !== "" && Settings.EDITABLE.indexOf(r) >= 0) stepKey(r, dir)
   }
@@ -77,7 +106,8 @@ FloatingWindow {
   // Enter: lo que abre algo.
   function activateRow() {
     if (!service) return
-    if (currentRow === "editJson") service.openGestures()
+    if (currentRow.indexOf("rule:") === 0) { if (armedDelete >= 0) pressDelete(currentRule()) }
+    else if (currentRow === "editJson") service.openGestures()
     else if (currentRow === "openLog") service.openLog()
   }
 
@@ -122,10 +152,11 @@ FloatingWindow {
       var enter = event.key === Qt.Key_Return || event.key === Qt.Key_Enter
       if (win.focusArea === "options") {
         // nivel opciones: ↑/↓ tarjeta · ←/→ valor · enter abrir · esc volver
-        if (event.key === Qt.Key_Escape) win.backToList()
+        if (event.key === Qt.Key_Escape) { if (win.armedDelete >= 0) win.armedDelete = -1; else win.backToList() }
         else if (up || down) win.optCursor = Math.max(0, Math.min(win.rows.length - 1, win.optCursor + (up ? -1 : 1)))
         else if (left || right) win.changeRow(left ? -1 : 1)
         else if (enter) win.activateRow()
+        else if (event.key === Qt.Key_Delete && win.currentRule()) win.pressDelete(win.currentRule())
         else return
       } else {
         // nivel pestañas: ←/→ pestaña · enter o ↓ opciones · esc cerrar
@@ -228,6 +259,67 @@ FloatingWindow {
             id: gesturesCol
             width: parent.width
             spacing: Style.space(8)
+
+            Text {
+              width: parent.width
+              textFormat: Text.PlainText
+              text: win.gesturesError ? win.t("rules.error." + win.gesturesError) : win.ruleList.length === 0 ? win.t("rules.empty") : win.t("rules.intro")
+              color: win.gesturesError ? Color.urgent : win.mutedFg
+              font.family: win.fontFamily
+              font.pixelSize: Style.font.caption
+              wrapMode: Text.WordWrap
+              bottomPadding: Style.space(4)
+            }
+
+            Repeater {
+              model: win.ruleGroups
+              Column {
+                id: group
+                required property var modelData
+                width: gesturesCol.width
+                spacing: Style.space(8)
+
+                PanelSectionHeader {
+                  text: (group.modelData.app === null ? win.t("rules.global") : group.modelData.appLabel).toUpperCase()
+                  foreground: win.fg; fontFamily: win.fontFamily; topPadding: Style.space(6)
+                }
+
+                Repeater {
+                  model: group.modelData.items
+                  SettingCard {
+                    id: ruleCard
+                    required property var modelData
+                    readonly property bool armed: win.armedDelete === modelData.index
+                    objectName: "rule-" + modelData.index
+                    width: group.width
+                    opacity: modelData.enabled ? 1 : 0.55
+                    lead: modelData.arrows
+                    title: modelData.label || win.actionText(modelData)
+                    description: (modelData.label ? win.actionText(modelData) : "")
+                                 + (modelData.actionKind === "argv" ? (modelData.label ? " · " : "") + win.t("rule.argvNote") : "")
+                    hasCursor: win.currentRow === "rule:" + modelData.index
+                    fontFamily: win.fontFamily
+                    ButtonGroup {
+                      focusable: false
+                      options: [{ value: "off", label: win.t("rule.off") }, { value: "on", label: win.t("rule.on") }]
+                      value: ruleCard.modelData.enabled ? "on" : "off"
+                      foreground: win.fg; background: win.bg; accent: win.accent; fontFamily: win.fontFamily; fontSize: Style.font.caption
+                      onChanged: function(v) { win.toggleRule(ruleCard.modelData, v === "on") }
+                    }
+                    Button {
+                      objectName: "delete-" + ruleCard.modelData.index
+                      text: ruleCard.armed ? win.t("rule.confirmDelete") : win.t("rule.delete")
+                      bordered: true
+                      foreground: ruleCard.armed ? Color.urgent : win.fg
+                      fontFamily: win.fontFamily
+                      onClicked: win.pressDelete(ruleCard.modelData)
+                    }
+                  }
+                }
+              }
+            }
+
+            PanelSectionHeader { text: win.t("section.files").toUpperCase(); foreground: win.fg; fontFamily: win.fontFamily; topPadding: Style.space(10) }
 
             SettingCard {
               width: parent.width
@@ -373,7 +465,10 @@ FloatingWindow {
         Repeater {
           model: win.focusArea === "options"
             ? (win.tab === "gestures"
-                ? [{ keys: "↑/↓", hint: "hint.move" }, { keys: "enter", hint: "hint.open" }, { keys: "esc", hint: "hint.back" }]
+                ? (win.currentRule()
+                    ? [{ keys: "↑/↓", hint: "hint.move" }, { keys: "←/→", hint: "hint.onOff" },
+                       { keys: win.armedDelete >= 0 ? "enter" : "del", hint: win.armedDelete >= 0 ? "hint.confirmDelete" : "hint.delete" }, { keys: "esc", hint: "hint.back" }]
+                    : [{ keys: "↑/↓", hint: "hint.move" }, { keys: "enter", hint: "hint.open" }, { keys: "esc", hint: "hint.back" }])
                 : [{ keys: "↑/↓", hint: "hint.move" }, { keys: "←/→", hint: "hint.change" }, { keys: "esc", hint: "hint.back" }])
             : [{ keys: "enter", hint: "hint.options" }, { keys: "←/→", hint: "hint.switchTab" }, { keys: "esc", hint: "hint.close" }]
           delegate: Row {

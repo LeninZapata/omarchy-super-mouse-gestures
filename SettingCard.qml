@@ -15,6 +15,10 @@ BorderSurface {
   property color accent: Color.accent
   property string fontFamily: Style.font.menuFamily
   property bool below: false
+  // Columna fija a la izquierda (las flechas de un gesto en la lista de reglas); "" = no hay.
+  property string lead: ""
+  property real leadWidth: Style.space(96)
+  readonly property real leadSpace: lead !== "" ? leadWidth : 0
   // Cursor de teclado sobre esta tarjeta (la ventana de ajustes la marca en acento).
   property bool hasCursor: false
   default property alias controls: controlsBox.data
@@ -54,11 +58,26 @@ BorderSurface {
     visible: card.hasCursor
   }
 
+  Text {
+    visible: card.lead !== ""
+    x: card.pad
+    width: card.leadWidth - Style.space(8)
+    anchors.verticalCenter: card.below ? undefined : parent.verticalCenter
+    y: card.below ? textCol.y : 0
+    textFormat: Text.PlainText
+    text: card.lead
+    color: card.accent
+    font.family: card.fontFamily
+    font.pixelSize: Style.font.subtitle
+    font.bold: true
+    elide: Text.ElideRight
+  }
+
   Column {
     id: textCol
-    x: card.pad
+    x: card.pad + card.leadSpace
     y: card.below ? Style.spacing.huge / 2 : (card.height - height) / 2
-    width: card.below ? card.width - 2 * card.pad : Math.max(0, card.width - 3 * card.pad - controlsBox.width)
+    width: card.below ? card.width - 2 * card.pad - card.leadSpace : Math.max(0, card.width - 3 * card.pad - controlsBox.width - card.leadSpace)
     spacing: Style.spacing.xs
 
     Text {
