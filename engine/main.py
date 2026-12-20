@@ -18,6 +18,7 @@ import time
 
 import devices
 import hypr
+import rules as rules_mod
 from recognizer import Recognizer
 
 
@@ -80,10 +81,13 @@ class Capture:
                 arrastre normal hasta soltarlo (no se pierde un arrastre real).
     """
 
-    def __init__(self, out, move_threshold: int, recognizer: Recognizer, dry_action: bool):
+    def __init__(self, out, move_threshold: int, recognizer: Recognizer, ruleset, dry_action: bool,
+                 fake_context=None):
         self.out = out
         self.threshold = move_threshold
         self.rec = recognizer
+        self.ruleset = ruleset
+        self.fake_context = fake_context  # solo pruebas: no depender de la ventana real
         self.dry_action = dry_action
         self.state = "idle"
         self.dx = self.dy = 0
@@ -107,8 +111,10 @@ class Capture:
                 if self.state == "held" and math.hypot(self.dx, self.dy) > self.threshold:
                     self.state = "gesture"
                 if (mx or my) and self.rec.feed(mx, my):
-                    emit("seq", seq=self.rec.sequence, match=self._match(), x=self.context.get("x"),
-                         y=self.context.get("y"), **{"class": self.context.get("class", "")})
+                    rule = self._rule()
+                    emit("seq", seq=self.rec.sequence, x=self.context.get("x"), y=self.context.get("y"),
+                         **(rule.describe() if rule else {"match": None, "label": None}),
+                         **{"class": self.context.get("class", "")})
         elif etype in (devices.EV_KEY, devices.EV_SYN):
             self.out.emit(etype, code, value)
         # EV_MSC (scancodes) no se re-emite: el virtual no lo declara y nadie lo usa.
@@ -120,7 +126,10 @@ class Capture:
             if self.state == "idle":
                 self.state, self.dx, self.dy = "held", 0, 0
                 self.rec.reset()
-                self.context = hypr.context_at_cursor()
+                # Se relee gestures.json aquí (si cambió): el usuario lo edita a mano en la A.
+                for msg in self.ruleset.maybe_reload():
+                    emit("error", msg=msg)
+                self.context = dict(self.fake_context) if self.fake_context else hypr.context_at_cursor()
             return
         # value == 0: soltar
         if self.state == "held":
@@ -134,19 +143,23 @@ class Capture:
             self.out.emit(devices.EV_KEY, devices.BTN_RIGHT, 0, syn=True)
         self.state = "idle"
 
-    def _match(self):
-        # Hasta el corte A3 (reglas) solo hay un gesto fijo: D = minimizar.
-        return "window.minimize" if self.rec.valid and self.rec.sequence == "D" else None
+    def _rule(self):
+        if not self.rec.valid:
+            return None
+        return rules_mod.choose(self.ruleset.rules, self.rec.sequence, self.context.get("class", ""))
 
     def _act(self) -> None:
-        address = self.context.get("address", "")
-        match = self._match()
-        argv = ["omarchy-hyprland-window-minimize", address] if match and address else None
-        emit("end", seq=self.rec.sequence, matched=bool(argv), match=match,
-             dx=self.dx, dy=self.dy, address=address, dry=self.dry_action,
-             **{"class": self.context.get("class", "")})
+        rule = self._rule()
+        argv = rule.command(self.context) if rule else None
+        emit("end", seq=self.rec.sequence, matched=rule is not None,
+             **(rule.describe() if rule else {"match": None, "label": None}),
+             argv=argv, dx=self.dx, dy=self.dy, address=self.context.get("address", ""),
+             dry=self.dry_action, **{"class": self.context.get("class", "")})
         if argv and not self.dry_action:
-            hypr.run_argv(argv)
+            try:
+                hypr.run_argv(argv)
+            except OSError as e:  # comando que no existe: se avisa, el ratón sigue
+                emit("error", msg=f"action failed: {argv[0]}: {e.strerror}")
 
     def shutdown(self) -> None:
         # Al apagar: si el virtual tiene el derecho pulsado (passthru) se suelta; si estaba
@@ -187,8 +200,13 @@ def cmd_run(args) -> int:
             fd = os.open(d.path, os.O_RDONLY | os.O_NONBLOCK)
             fds[fd] = d
             devices.grab(fd)
+        ruleset = rules_mod.RuleSet(args.gestures)
+        ruleset.ensure_default()
+        for msg in ruleset.maybe_reload():
+            emit("error", msg=msg)
         cap = Capture(out, args.move_threshold, Recognizer(args.segment_min, args.max_segments),
-                      args.dry_action)
+                      ruleset, args.dry_action,
+                      json.loads(args.fake_context) if args.fake_context else None)
         emit("ready", devices=[{"name": d.name, "phys": d.phys, "event": d.event} for d in chosen])
         while True:
             ready, _, _ = select.select([stop_r, *fds], [], [])
@@ -217,6 +235,21 @@ def cmd_run(args) -> int:
             out.close()
 
 
+def cmd_explain(args) -> int:
+    """Sin ratón: qué regla ejecutaría una secuencia sobre una class (para probar gestures.json)."""
+    if not args.gestures:
+        print("--explain needs --gestures", file=sys.stderr)
+        return 2
+    ruleset = rules_mod.RuleSet(args.gestures)
+    errors = ruleset.maybe_reload()
+    rule = rules_mod.choose(ruleset.rules, args.explain, args.window_class)
+    print(json.dumps({"errors": errors, "matched": rule is not None,
+                      **(rule.describe() if rule else {}),
+                      "scope": (rule.app.pattern if rule and rule.app else "global") if rule else None,
+                      "argv": rule.command({"class": args.window_class}) if rule else None}))
+    return 0 if rule else 1
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="super-mouse-gestures-engine")
     parser.add_argument("--list", action="store_true", help="list physical mice (no grab)")
@@ -230,11 +263,17 @@ def main(argv=None) -> int:
     parser.add_argument("--segment-min", type=int, help="settings.segmentMin")
     parser.add_argument("--max-segments", type=int, help="settings.maxSegments")
     parser.add_argument("--dry-action", action="store_true", help="report the action, do not run it")
+    parser.add_argument("--gestures", help="path of gestures.json (created with defaults if missing)")
+    parser.add_argument("--fake-context", help=argparse.SUPPRESS)  # pruebas: JSON {x,y,address,class,workspace}
+    parser.add_argument("--explain", metavar="SEQ", help="print which rule a sequence runs (with --class)")
+    parser.add_argument("--class", dest="window_class", default="", help="window class for --explain")
     args = parser.parse_args(argv)
+    if args.explain is not None:
+        return cmd_explain(args)
     if args.run:
         # Los valores los decide Settings.js (un solo sitio): aquí no hay defectos.
-        if None in (args.devices_json, args.move_threshold, args.segment_min, args.max_segments):
-            parser.error("--run needs --devices-json, --move-threshold, --segment-min, --max-segments")
+        if None in (args.devices_json, args.move_threshold, args.segment_min, args.max_segments, args.gestures):
+            parser.error("--run needs --devices-json, --move-threshold, --segment-min, --max-segments, --gestures")
         return cmd_run(args)
     if args.list:
         return cmd_list(args.json)

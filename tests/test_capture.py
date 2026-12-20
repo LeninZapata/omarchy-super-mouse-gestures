@@ -12,6 +12,7 @@ import select
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -27,13 +28,22 @@ L = devices.BTN_LEFT
 
 
 class EngineOnFakeMouse(unittest.TestCase):
+    # La ventana «bajo el cursor» es fija: el resultado no depende del escritorio de Lenin.
+    CONTEXT = {"x": 100, "y": 100, "address": "0xtest", "class": "test.app", "workspace": "1"}
+
+    def gestures_path(self):
+        # Reglas por defecto en una carpeta temporal: el gestures.json de Lenin no se toca.
+        self.tmp = tempfile.TemporaryDirectory()
+        return os.path.join(self.tmp.name, "gestures.json")
+
     def setUp(self):
         self.fake = FakeMouse()
         wanted = json.dumps([{"name": devices.TEST_NAME, "phys": ""}])
         self.proc = subprocess.Popen(
             [sys.executable, os.path.join(ROOT, "engine", "main.py"), "--run", "--include-test",
              "--devices-json", wanted, "--move-threshold", "12", "--segment-min", "40",
-             "--max-segments", "6", "--dry-action"],
+             "--max-segments", "6", "--dry-action", "--gestures", self.gestures_path(),
+             "--fake-context", json.dumps(self.CONTEXT)],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         # Un hilo lee stdout: con select sobre un pipe con búfer se pierden líneas ya leídas.
         self.events = queue.Queue()
@@ -53,6 +63,7 @@ class EngineOnFakeMouse(unittest.TestCase):
         self.proc.stderr.close()
         os.close(self.vfd) if getattr(self, "vfd", None) is not None else None
         self.fake.close()
+        self.tmp.cleanup()
 
     # -- ayudas ------------------------------------------------------------
     def stderr(self):
@@ -128,7 +139,7 @@ class EngineOnFakeMouse(unittest.TestCase):
         self.virtual_output()
         evs = [self.next_event() for _ in range(3)]
         self.assertEqual([(e["ev"], e["seq"]) for e in evs], [("seq", "D"), ("seq", "DR"), ("end", "DR")])
-        self.assertFalse(evs[2]["matched"], "DR has no action yet: red border")
+        self.assertFalse(evs[2]["matched"], "DR has no rule by default: red border")
 
     def test_everything_else_passes_untouched(self):
         self.fake.emit(devices.EV_REL, devices.REL_WHEEL, -1)
