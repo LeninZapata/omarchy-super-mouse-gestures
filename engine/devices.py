@@ -4,7 +4,10 @@ Solo biblioteca estándar: se lee /proc/bus/input/devices y /dev/input/event*
 directamente, sin python-evdev (PLAN.md §1.2).
 """
 
+import fcntl
 import os
+import struct
+import time
 from dataclasses import dataclass, field
 
 PROC_DEVICES = "/proc/bus/input/devices"
@@ -104,3 +107,86 @@ def physical_mice(include_test: bool = False) -> list:
 
 def readable(dev: InputDevice) -> bool:
     return os.access(dev.path, os.R_OK)
+
+
+# ---------------------------------------------------------------------------
+# Eventos crudos y uinput (ioctl directos; valores de linux/input.h y linux/uinput.h)
+# ---------------------------------------------------------------------------
+EV_SYN = 0x00
+EV_MSC = 0x04
+SYN_REPORT = 0
+BTN_LEFT, BTN_MIDDLE, BTN_SIDE, BTN_EXTRA = 0x110, 0x112, 0x113, 0x114
+REL_HWHEEL, REL_WHEEL, REL_WHEEL_HI_RES, REL_HWHEEL_HI_RES = 0x06, 0x08, 0x0B, 0x0C
+
+# struct input_event en 64 bits: timeval (2 long) + u16 type + u16 code + s32 value.
+EVENT_FMT = "llHHi"
+EVENT_SIZE = struct.calcsize(EVENT_FMT)
+
+EVIOCGRAB = 0x40044590          # _IOW('E', 0x90, int)
+UI_SET_EVBIT = 0x40045564       # _IOW('U', 100, int)
+UI_SET_KEYBIT = 0x40045565
+UI_SET_RELBIT = 0x40045566
+UI_DEV_SETUP = 0x405C5503       # _IOW('U', 3, struct uinput_setup) — 92 bytes
+UI_DEV_CREATE = 0x5501
+UI_DEV_DESTROY = 0x5502
+BUS_VIRTUAL = 0x06
+
+MOUSE_KEYS = (BTN_LEFT, BTN_RIGHT, BTN_MIDDLE, BTN_SIDE, BTN_EXTRA)
+MOUSE_RELS = (REL_X, REL_Y, REL_WHEEL, REL_HWHEEL, REL_WHEEL_HI_RES, REL_HWHEEL_HI_RES)
+
+
+def unpack_events(data: bytes):
+    """Bytes leídos de /dev/input/eventN → lista de (type, code, value)."""
+    out = []
+    for off in range(0, len(data) - EVENT_SIZE + 1, EVENT_SIZE):
+        _, _, etype, code, value = struct.unpack_from(EVENT_FMT, data, off)
+        out.append((etype, code, value))
+    return out
+
+
+class UInputMouse:
+    """Un ratón virtual por /dev/uinput. Lo usan el motor (su salida) y los tests (el falso)."""
+
+    def __init__(self, name: str, keys=MOUSE_KEYS, rels=MOUSE_RELS):
+        self.name = name
+        self.fd = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK)
+        try:
+            fcntl.ioctl(self.fd, UI_SET_EVBIT, EV_KEY)
+            fcntl.ioctl(self.fd, UI_SET_EVBIT, EV_REL)
+            for k in keys:
+                fcntl.ioctl(self.fd, UI_SET_KEYBIT, k)
+            for r in rels:
+                fcntl.ioctl(self.fd, UI_SET_RELBIT, r)
+            setup = struct.pack("HHHH80sI", BUS_VIRTUAL, 0x1, 0x1, 1, name.encode()[:79], 0)
+            fcntl.ioctl(self.fd, UI_DEV_SETUP, setup)
+            fcntl.ioctl(self.fd, UI_DEV_CREATE)
+        except OSError:
+            os.close(self.fd)
+            raise
+
+    def emit(self, etype: int, code: int, value: int, syn: bool = False):
+        os.write(self.fd, struct.pack(EVENT_FMT, 0, 0, etype, code, value))
+        if syn:
+            self.syn()
+
+    def syn(self):
+        os.write(self.fd, struct.pack(EVENT_FMT, 0, 0, EV_SYN, SYN_REPORT, 0))
+
+    def close(self):
+        if self.fd >= 0:
+            try:
+                fcntl.ioctl(self.fd, UI_DEV_DESTROY)
+            finally:
+                os.close(self.fd)
+                self.fd = -1
+
+
+def wait_for(name: str, timeout: float = 3.0):
+    """Espera a que un dispositivo recién creado aparezca en /proc y su nodo sea legible."""
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        for dev in read_devices():
+            if dev.name == name and readable(dev):
+                return dev
+        time.sleep(0.05)
+    return None
