@@ -21,6 +21,7 @@ PanelWindow {
 
   readonly property var arrows: ({ "U": "↑", "D": "↓", "L": "←", "R": "→" })
   readonly property int gap: Style.space(18)          // separación del cursor
+  readonly property real k: service ? service.settings.hudScale / 100 : 1   // hudScale (B5)
   // hudStyle (Settings.js): las teclas salen con "keys" y "both".
   readonly property bool wanted: !service || service.settings.hudStyle === "keys" || service.settings.hudStyle === "both"
 
@@ -112,9 +113,9 @@ PanelWindow {
         model: hud.seq.split("")
         delegate: Rectangle {
           required property string modelData
-          width: Style.space(34)
-          height: Style.space(34)
-          radius: Style.space(6)
+          width: Math.round(Style.space(34) * hud.k)
+          height: Math.round(Style.space(34) * hud.k)
+          radius: Math.round(Style.space(6) * hud.k)
           color: "transparent"
           border.width: 2
           border.color: hud.failed ? Commons.Color.urgent : Commons.Color.popups.text
@@ -124,7 +125,7 @@ PanelWindow {
             text: hud.arrows[parent.modelData] || "?"
             color: hud.failed ? Commons.Color.urgent : Commons.Color.popups.text
             font.family: Style.font.family
-            font.pixelSize: Style.space(20)
+            font.pixelSize: Math.round(Style.space(20) * hud.k)
             font.bold: true
           }
         }
@@ -138,7 +139,7 @@ PanelWindow {
         text: hud.actionText
         color: Commons.Color.popups.text
         font.family: Style.font.family
-        font.pixelSize: Style.font.body
+        font.pixelSize: Math.round(Style.font.body * hud.k)
       }
     }
   }

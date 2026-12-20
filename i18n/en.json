@@ -11,5 +11,14 @@
   "notify.shortcutConflict": "The emergency shortcut is already used by another binding; it was not set:",
   "action.window.minimize": "Minimize",
   "action.workspace.previous": "Previous workspace",
-  "action.workspace.next": "Next workspace"
+  "action.workspace.next": "Next workspace",
+  "menu.enabled": "Gestures on",
+  "menu.show": "Show while drawing",
+  "hud.none": "Nothing",
+  "hud.keys": "Keys",
+  "hud.trail": "Trail",
+  "hud.both": "Both",
+  "menu.keySize": "Key size (%)",
+  "menu.editGestures": "Edit gestures (gestures.json)",
+  "menu.openLog": "Open the engine log"
 }

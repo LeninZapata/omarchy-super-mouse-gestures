@@ -259,6 +259,19 @@ Item {
     if (settingsLoaded) saveEnabled(!settings.enabled)
   }
 
+  // Menú del icono (B5, M6.T1.S2). Solo ajustes de presentación: hudStyle relanza el motor
+  // (con o sin --points) a través de reconcile().
+  function setSetting(key, value) {
+    if (!settingsLoaded || (key !== "hudStyle" && key !== "hudScale")) return
+    settings = Settings.withValue(settings, key, value)
+    settingsBroken = false
+    settingsFile.setText(JSON.stringify(settings, null, 2) + "\n")
+    reconcile()
+  }
+
+  function openGestures() { Quickshell.execDetached(["omarchy-launch-editor", gesturesPath]) }
+  function openLog() { Quickshell.execDetached(["omarchy-launch-editor", logPath]) }
+
   // --------------------------------------------------------------------- IPC
   // omarchy-shell leninzapata.super-mouse-gestures <fn> — también la puerta de las autopruebas.
   Commons.ShellIpc {

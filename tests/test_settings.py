@@ -1,0 +1,37 @@
+"""Settings.js (QML, ES5 puro) probado con node: defectos, rangos, withValue y engineArgs."""
+import os
+import shutil
+import subprocess
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+SCRIPT = r"""
+const fs = require('fs'), a = require('assert');
+const S = new Function(fs.readFileSync(process.argv[1], 'utf8').replace('.pragma library', '') +
+  ';return {normalize, withValue, engineArgs, showsKeys, showsTrail}')();
+let s = S.normalize({enabled: true, devices: [{name: 'x'}], passthroughApps: ['^a$', 5, '']});
+a.equal(s.hudScale, 100);
+a.deepEqual(s.passthroughApps, ['^a$']);
+a.equal(S.withValue(s, 'hudScale', 150).hudScale, 150);
+a.equal(S.withValue(s, 'hudScale', 999).hudScale, 100, 'out of range goes back to the default');
+a.equal(S.withValue(s, 'hudStyle', 'both').hudStyle, 'both');
+a.equal(S.withValue(s, 'hudStyle', 'rainbow').hudStyle, 'keys');
+const args = (st) => S.engineArgs(S.withValue(s, 'hudStyle', st), '/g');
+a.ok(args('trail').includes('--points') && args('both').includes('--points'));
+a.ok(!args('keys').includes('--points') && !args('none').includes('--points'));
+a.deepEqual(args('keys').slice(-2), ['--passthrough-json', '["^a$"]']);
+a.ok(S.showsKeys('both') && !S.showsKeys('trail') && S.showsTrail('both') && !S.showsTrail('none'));
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "node not installed")
+class SettingsJs(unittest.TestCase):
+    def test_settings_js(self):
+        r = subprocess.run(["node", "-e", SCRIPT, os.path.join(ROOT, "Settings.js")],
+                           capture_output=True, text=True, timeout=20)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

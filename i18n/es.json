@@ -11,5 +11,14 @@
   "notify.shortcutConflict": "El atajo de emergencia ya lo usa otro binding; no se puso:",
   "action.window.minimize": "Minimizar",
   "action.workspace.previous": "Workspace anterior",
-  "action.workspace.next": "Workspace siguiente"
+  "action.workspace.next": "Workspace siguiente",
+  "menu.enabled": "Gestos encendidos",
+  "menu.show": "Mostrar al dibujar",
+  "hud.none": "Nada",
+  "hud.keys": "Teclas",
+  "hud.trail": "Raya",
+  "hud.both": "Ambas",
+  "menu.keySize": "Tamaño de las teclas (%)",
+  "menu.editGestures": "Editar gestos (gestures.json)",
+  "menu.openLog": "Abrir el log del motor"
 }

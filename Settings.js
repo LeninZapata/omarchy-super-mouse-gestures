@@ -14,7 +14,8 @@ var RANGES = {
   moveThreshold: [4, 60],
   segmentMin: [10, 200],
   maxSegments: [1, 10],
-  hudFailMs: [200, 3000]
+  hudFailMs: [200, 3000],
+  hudScale: [50, 200]
 }
 
 function defaults() {
@@ -26,6 +27,7 @@ function defaults() {
     maxSegments: 6,
     hudStyle: "keys",
     hudFailMs: 700,
+    hudScale: 100,
     passthroughApps: [],
     emergencyShortcut: "SUPER + CTRL + ALT + G"
   }
@@ -73,6 +75,14 @@ function normalize(raw) {
   }
   for (var key in RANGES) s[key] = inRange(key, raw[key]) ? raw[key] : d[key]
   return s
+}
+
+// Cambiar un ajuste desde el menú del icono (B5): pasa por normalize, así un valor malo vuelve a
+// su defecto en vez de guardarse.
+function withValue(s, key, value) {
+  var copy = JSON.parse(JSON.stringify(s))
+  copy[key] = value
+  return normalize(copy)
 }
 
 function withEnabled(s, on) {
