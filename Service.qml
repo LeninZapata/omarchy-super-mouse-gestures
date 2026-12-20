@@ -41,6 +41,8 @@ Item {
 
   // Cada línea del motor, ya parseada. La escucha el HUD (corte A6).
   signal engineEvent(var ev)
+  signal gestureRecorded(string seq)      // C1: lo que se dibujó tras startRecording()
+  property bool recording: false
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
@@ -154,6 +156,10 @@ Item {
       notify("notify.mouseLost", "")
     }
     if (ev.ev === "error") lastError = String(ev.msg || "").slice(0, 300)
+    if (ev.ev === "recorded") {
+      recording = false
+      gestureRecorded(String(ev.seq || ""))
+    }
     if (ev.ev === "start") escWanted = true
     else if (ev.ev === "end" || ev.ev === "click" || ev.ev === "cancel") escWanted = false
     syncEsc()
@@ -267,6 +273,15 @@ Item {
     settingsBroken = false
     settingsFile.setText(JSON.stringify(settings, null, 2) + "\n")
     reconcile()
+  }
+
+  // Grabar (M7.T1.S3): el motor devuelve el siguiente gesto sin ejecutarlo (SIGUSR2). Sin motor
+  // encendido no se puede: devuelve false y la ventana lo dice.
+  function startRecording() {
+    if (!engineProc.running || !engineReady) return false
+    recording = true
+    Quickshell.execDetached(["kill", "-USR2", String(engineProc.processId)])
+    return true
   }
 
   function openGestures() { Quickshell.execDetached(["omarchy-launch-editor", gesturesPath]) }

@@ -72,7 +72,7 @@ PanelWindow {
         failTimer.interval = service ? service.settings.hudFailMs : 700
         failTimer.restart()
       }
-    } else if (ev.ev === "click" || ev.ev === "cancel") {
+    } else if (ev.ev === "click" || ev.ev === "cancel" || ev.ev === "recorded") {
       shown = false
     }
   }

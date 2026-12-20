@@ -270,6 +270,54 @@ class PassthroughApp(EngineHarness):
         self.assertNotIn("end", evs)
 
 
+class RecordGesture(EngineHarness):
+    """C1 (M7.T1.S3): SIGUSR2 = la ventana pide grabar; el siguiente gesto se devuelve, no se ejecuta."""
+
+    def gesture(self, *moves):
+        self.fake.button(R, True)
+        for dx, dy in moves:
+            self.drag(dx=dx, dy=dy)
+            time.sleep(0.05)
+        self.fake.button(R, False)
+
+    def test_next_gesture_is_returned_not_run(self):
+        self.proc.send_signal(signal.SIGUSR2)
+        time.sleep(0.1)
+        self.fake.button(R, True)              # un clic no cuenta: pasa normal y se sigue esperando
+        self.fake.button(R, False)
+        self.assertEqual(self.next_event()["ev"], "click")
+        self.gesture((0, 120), (-120, 0))
+        evs = [e for e in iter(lambda: self.next_event(0.4), None)]
+        self.assertEqual([(e["ev"], e.get("seq")) for e in evs], [("seq", "D"), ("seq", "DL"), ("recorded", "DL")])
+        self.assertTrue(all(e.get("match") is None and e.get("label") is None for e in evs[:2]),
+                        "no action is announced while recording")
+        self.assertEqual(self.buttons(self.virtual_output()), [(R, 1), (R, 0)], "only the click went out")
+        # Grabado uno, lo siguiente vuelve a ser normal (D = minimizar, en seco).
+        self.gesture((0, 120))
+        evs = [e["ev"] for e in iter(lambda: self.next_event(0.4), None)]
+        self.assertEqual(evs, ["seq", "end"])
+
+    def test_invalid_gesture_is_returned_empty(self):
+        self.proc.send_signal(signal.SIGUSR2)
+        time.sleep(0.1)
+        self.gesture(*[(0, 120), (120, 0), (0, -120), (-120, 0), (0, 120), (120, 0), (0, -120)])  # 7 > maxSegments 6
+        evs = [e for e in iter(lambda: self.next_event(0.4), None)]
+        self.assertEqual(evs[-1], {"ev": "recorded", "seq": ""})
+
+    def test_escape_keeps_waiting(self):
+        self.proc.send_signal(signal.SIGUSR2)
+        time.sleep(0.1)
+        self.fake.button(R, True)
+        self.drag(dy=120)
+        self.next_event()
+        self.proc.send_signal(signal.SIGUSR1)
+        self.assertEqual(self.next_event(), {"ev": "cancel", "reason": "esc"})
+        self.fake.button(R, False)
+        self.gesture((120, 0))
+        evs = [e for e in iter(lambda: self.next_event(0.4), None)]
+        self.assertEqual(evs[-1], {"ev": "recorded", "seq": "R"})
+
+
 class MouseComesBack(EngineHarness):
     """B4 (M1.T3.S3): el ratón se desconecta → `lost`, el motor sigue; vuelve → `ready` again."""
 

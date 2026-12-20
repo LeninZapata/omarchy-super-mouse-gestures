@@ -149,6 +149,7 @@ class Capture:
         self.context = {}
         self.passthrough = list(passthrough)   # regex compiladas (rules.compile_passthrough)
         self.feed = None
+        self.record_until = 0.0   # grabar (C1): hasta cuándo vale la petición de la ventana
         if points:
             self.feed = PointFeed(self._fake_point if fake_context else self._cursor)
             self.feed.start()
@@ -188,7 +189,8 @@ class Capture:
                     if self.feed:
                         self.feed.begin(self.context.get("x"), self.context.get("y"))
                 if (mx or my) and self.rec.feed(mx, my):
-                    rule = self._rule()
+                    # Grabando no se anuncia acción: el gesto no se va a ejecutar.
+                    rule = None if self.recording else self._rule()
                     emit("seq", seq=self.rec.sequence, x=self.context.get("x"), y=self.context.get("y"),
                          **(rule.describe() if rule else {"match": None, "label": None}),
                          **{"class": self.context.get("class", "")})
@@ -220,11 +222,26 @@ class Capture:
             emit("click")
         elif self.state == "gesture":
             self._stop_points()
-            self._act()
+            if self.recording:
+                self.record_until = 0.0
+                emit("recorded", seq=self.rec.sequence if self.rec.valid else "")
+            else:
+                self._act()
         elif self.state == "passthru":
             self.out.emit(devices.EV_KEY, devices.BTN_RIGHT, 0, syn=True)
         # aborted: el virtual nunca vio el derecho pulsado → no se emite nada.
         self.state = "idle"
+
+    RECORD_SECONDS = 30   # si nadie dibuja, la petición caduca y todo vuelve a ser normal
+
+    @property
+    def recording(self) -> bool:
+        return time.monotonic() < self.record_until
+
+    def arm_record(self) -> None:
+        """SIGUSR2 (la ventana de ajustes pulsó «Grabar»): el siguiente gesto se devuelve en vez de
+        ejecutarse. Un clic no cuenta: pasa normal y se sigue esperando el gesto."""
+        self.record_until = time.monotonic() + self.RECORD_SECONDS
 
     def abort(self) -> None:
         """ESC durante el gesto: se abandona sin clic ni acción (el movimiento sigue pasando)."""
@@ -279,7 +296,7 @@ def cmd_run(args) -> int:
     stop_r, stop_w = os.pipe()
     os.set_blocking(stop_w, False)
     signal.set_wakeup_fd(stop_w)
-    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP, signal.SIGUSR1):
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP, signal.SIGUSR1, signal.SIGUSR2):
         signal.signal(sig, lambda *_: None)
 
     keys, rels = devices.capabilities(chosen)
@@ -332,11 +349,15 @@ def cmd_run(args) -> int:
                                            for d in fds.values()], again=True)
                 continue
             if stop_r in ready:
-                # set_wakeup_fd escribe el número de cada señal: SIGUSR1 = ESC; cualquier otra, salir.
+                # set_wakeup_fd escribe el número de cada señal: SIGUSR1 = ESC, SIGUSR2 = grabar el
+                # siguiente gesto; cualquier otra, salir.
                 sigs = set(os.read(stop_r, 64))
-                if sigs - {signal.SIGUSR1}:
+                if sigs - {signal.SIGUSR1, signal.SIGUSR2}:
                     break
-                cap.abort()
+                if signal.SIGUSR1 in sigs:
+                    cap.abort()
+                if signal.SIGUSR2 in sigs:
+                    cap.arm_record()
                 ready = [fd for fd in ready if fd != stop_r]
             for fd in ready:
                 try:
