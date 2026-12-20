@@ -68,7 +68,11 @@ def cmd_probe(seconds: float, include_test: bool) -> int:
 
 def emit(ev: str, **fields) -> None:
     """Un evento para el servicio QML: una línea JSON por stdout (DATOS.md, «Mensajes»)."""
-    print(json.dumps({"ev": ev, **fields}), flush=True)
+    line = json.dumps({"ev": ev, **fields})
+    print(line, flush=True)
+    if ev in ("error", "ready"):
+        # stderr = engine.log (lo recoge el servicio): queda rastro de arranques y fallos.
+        print(time.strftime("%H:%M:%S ") + line, file=sys.stderr, flush=True)
 
 
 class Capture:
@@ -175,7 +179,7 @@ def cmd_run(args) -> int:
     except ValueError:
         emit("error", msg="--devices-json is not valid JSON")
         return 2
-    chosen = devices.select_devices(wanted, include_test=args.include_test)
+    chosen = devices.select_devices(wanted)
     if not chosen:
         emit("error", msg="no chosen mouse is connected", wanted=wanted)
         return 3

@@ -1,0 +1,77 @@
+.pragma library
+
+// Ajustes de settings.json: claves, valores por defecto y rangos (DATOS.md, «settings.json»).
+// ES el único sitio donde viven: el motor no tiene defectos propios y recibe todo por
+// argumentos (engineArgs). Pura (ES5): un valor desconocido o fuera de rango vuelve a su
+// defecto; nunca lanza.
+
+var HUD_STYLES = ["keys"]          // "trail" llega en la Rebanada B
+var RANGES = {
+  moveThreshold: [4, 60],
+  segmentMin: [10, 200],
+  maxSegments: [1, 10],
+  hudFailMs: [200, 3000]
+}
+
+function defaults() {
+  return {
+    enabled: false,
+    devices: [],
+    moveThreshold: 12,
+    segmentMin: 40,
+    maxSegments: 6,
+    hudStyle: "keys",
+    hudFailMs: 700,
+    emergencyShortcut: "SUPER + CTRL + ALT + G"
+  }
+}
+
+function inRange(key, v) {
+  var r = RANGES[key]
+  return typeof v === "number" && Math.floor(v) === v && v >= r[0] && v <= r[1]
+}
+
+// Un atajo es MODS + TECLA: solo letras, números y _ (va dentro de Lua en hyprctl eval).
+function isChord(s) {
+  return typeof s === "string" && /^\s*[A-Za-z0-9_]+(\s*\+\s*[A-Za-z0-9_]+)*\s*$/.test(s)
+}
+
+function normalizeDevices(list) {
+  var out = []
+  if (!(list instanceof Array)) return out
+  for (var i = 0; i < list.length; i++) {
+    var d = list[i]
+    if (!d || typeof d.name !== "string" || d.name.length === 0 || d.name.length > 200) continue
+    out.push({ name: d.name, phys: typeof d.phys === "string" ? d.phys.slice(0, 200) : "" })
+  }
+  return out
+}
+
+function normalize(raw) {
+  var d = defaults()
+  if (!raw || typeof raw !== "object") return d
+  var s = {
+    enabled: raw.enabled === true,
+    devices: normalizeDevices(raw.devices),
+    hudStyle: HUD_STYLES.indexOf(raw.hudStyle) >= 0 ? raw.hudStyle : d.hudStyle,
+    emergencyShortcut: isChord(raw.emergencyShortcut) ? raw.emergencyShortcut.trim() : d.emergencyShortcut
+  }
+  for (var key in RANGES) s[key] = inRange(key, raw[key]) ? raw[key] : d[key]
+  return s
+}
+
+function withEnabled(s, on) {
+  var copy = JSON.parse(JSON.stringify(s))
+  copy.enabled = on === true
+  return copy
+}
+
+// Argumentos del motor (engine/main.py --run). Si cambian con el motor encendido, se relanza.
+function engineArgs(s, gesturesPath) {
+  return ["--run",
+          "--devices-json", JSON.stringify(s.devices),
+          "--move-threshold", String(s.moveThreshold),
+          "--segment-min", String(s.segmentMin),
+          "--max-segments", String(s.maxSegments),
+          "--gestures", gesturesPath]
+}

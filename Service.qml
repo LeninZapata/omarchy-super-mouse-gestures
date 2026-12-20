@@ -1,10 +1,12 @@
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import qs.Commons as Commons
+import "Settings.js" as Settings
 
-// Servicio del plugin: vive mientras el shell corre (keepLoaded). Será el dueño del
-// proceso del motor (engine/main.py) y de settings.json (DATOS.md); en este corte (AN1)
-// solo existe y responde por IPC.
+// Servicio del plugin: vive mientras el shell corre (keepLoaded). Es el dueño del proceso del
+// motor (engine/main.py) y de settings.json (DATOS.md). El motor es su proceso hijo: si el
+// shell muere, el motor recibe SIGTERM (PR_SET_PDEATHSIG) y el kernel suelta el ratón.
 Item {
   id: root
 
@@ -13,20 +15,200 @@ Item {
   property var manifest: null
 
   readonly property string pluginId: "leninzapata.super-mouse-gestures"
+  readonly property string home: Quickshell.env("HOME")
+  readonly property string configDir: home + "/.config/omarchy/super-mouse-gestures"
+  readonly property string stateDir: home + "/.local/state/omarchy/super-mouse-gestures"
+  readonly property string gesturesPath: configDir + "/gestures.json"
+  readonly property string logPath: stateDir + "/engine.log"
+  readonly property string enginePath: decodeURIComponent(Qt.resolvedUrl("engine/main.py").toString().replace(/^file:\/\//, ""))
+
+  property bool storageReady: false
+  property bool settingsLoaded: false
+  property bool settingsBroken: false
+  property var settings: Settings.defaults()
+
+  property bool engineReady: false
+  property bool stopRequested: false      // la salida del motor la pidió este servicio
+  property bool restartPending: false     // cambió un ajuste con el motor encendido
+  property bool shuttingDown: false
+  property string runningArgs: ""
+  property string lastError: ""
+  property string lastNotice: ""          // última clave de aviso (para el IPC y las pruebas)
+  property var lastEvent: null
+
+  // Cada línea del motor, ya parseada. La escucha el HUD (corte A6).
+  signal engineEvent(var ev)
 
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
-  // IPC: omarchy-shell leninzapata.super-mouse-gestures <fn>
-  // Es también la puerta de las autopruebas (PLAN.md §1 Accesos).
+  Component.onDestruction: shuttingDown = true
+
+  // ----------------------------------------------------------------- ajustes
+  Process {
+    id: initProc
+    command: ["sh", "-c", 'umask 077\n'
+              + 'mkdir -p "$1" "$2"\n'
+              + 'chmod 700 "$1" "$2"\n'
+              + '[ -e "$1/settings.json" ] || [ -L "$1/settings.json" ] || : > "$1/settings.json"\n'
+              + 'find "$1" -maxdepth 1 -type f ! -perm 600 -exec chmod 600 {} +',
+              "init", root.configDir, root.stateDir]
+    running: true
+    onExited: root.storageReady = true
+  }
+
+  FileView {
+    id: settingsFile
+    path: root.storageReady ? root.configDir + "/settings.json" : ""
+    watchChanges: true
+    atomicWrites: true
+    printErrors: false
+    onLoaded: root.applySettingsText(text())
+    onLoadFailed: if (root.storageReady) root.applySettingsText("{}")
+    onFileChanged: reload()
+  }
+
+  function applySettingsText(raw) {
+    var parsed = null
+    try { parsed = JSON.parse(raw && raw.trim().length > 0 ? raw : "{}") } catch (e) { parsed = null }
+    // Archivo roto: valores por defecto (motor apagado) y no se pisa hasta el próximo cambio.
+    settingsBroken = parsed === null
+    settings = Settings.normalize(parsed)
+    settingsLoaded = true
+    reconcile()
+  }
+
+  function saveEnabled(on) {
+    settings = Settings.withEnabled(settings, on)
+    settingsBroken = false
+    settingsFile.setText(JSON.stringify(settings, null, 2) + "\n")
+    reconcile()
+  }
+
+  // ------------------------------------------------------------------ motor
+  // Lleva el proceso al estado que piden los ajustes. Se llama tras cada cambio.
+  function reconcile() {
+    if (!settingsLoaded || shuttingDown) return
+    if (settings.enabled && settings.devices.length === 0) {
+      notify("notify.noDevice", "")
+      saveEnabled(false)
+      return
+    }
+    var args = JSON.stringify(Settings.engineArgs(settings, gesturesPath))
+    if (settings.enabled) {
+      if (engineProc.running && args !== runningArgs) {
+        restartPending = true
+        stopEngine()
+      } else if (!engineProc.running) {
+        startEngine(args)
+      }
+    } else if (engineProc.running) {
+      stopEngine()
+    }
+  }
+
+  function startEngine(args) {
+    runningArgs = args
+    engineReady = false
+    stopRequested = false
+    lastError = ""
+    log("start " + args)
+    // sh solo para mandar stderr a engine.log (vaciado en cada arranque); `exec` deja al motor
+    // como hijo directo del shell, que es lo que necesita PR_SET_PDEATHSIG.
+    engineProc.exec(["sh", "-c", 'umask 077; log=$1; shift; exec python3 -E -s "$@" 2>"$log"', "engine",
+                     logPath, enginePath].concat(JSON.parse(args)))
+  }
+
+  function stopEngine() {
+    stopRequested = true
+    engineProc.signal(15)
+  }
+
+  Process {
+    id: engineProc
+    stdout: SplitParser {
+      onRead: data => root.onEngineLine(data)
+    }
+    onExited: (exitCode, exitStatus) => root.onEngineExit(exitCode)
+  }
+
+  function onEngineLine(line) {
+    var ev = null
+    try { ev = JSON.parse(line) } catch (e) { return }
+    if (!ev || typeof ev.ev !== "string") return
+    lastEvent = ev
+    if (ev.ev === "ready") engineReady = true
+    else if (ev.ev === "error") lastError = String(ev.msg || "").slice(0, 300)
+    engineEvent(ev)
+  }
+
+  // Códigos de salida de engine/main.py: 0 señal (apagado limpio), 3 el ratón elegido no está,
+  // 4 se desconectó; otro = fallo.
+  function onEngineExit(code) {
+    engineReady = false
+    log("exit " + code + (stopRequested ? " (requested)" : ""))
+    if (shuttingDown) return
+    if (restartPending) {
+      restartPending = false
+      stopRequested = false
+      reconcile()
+      return
+    }
+    if (stopRequested) {
+      stopRequested = false
+      return
+    }
+    // Salida que el servicio no pidió (atajo de emergencia, ratón ausente, fallo): se apaga del
+    // todo para que no se relance solo al reiniciar el shell (PLAN.md §3, hueco de la puerta 4).
+    if (settings.enabled) {
+      notify(code === 3 ? "notify.mouseMissing" : code === 0 ? "notify.stopped"
+             : code === 4 ? "notify.mouseLost" : "notify.crashed", lastError)
+      saveEnabled(false)
+    }
+  }
+
+  // ------------------------------------------------------------------ avisos
+  function notify(key, detail) {
+    lastNotice = key
+    var msg = strings.t(key)
+    if (detail) msg += "\n" + detail
+    Quickshell.execDetached(["notify-send", "-a", strings.t("plugin.name"), strings.t("plugin.name"), msg])
+  }
+
+  function log(msg) { Quickshell.execDetached(["logger", "-t", "super-mouse-gestures", msg]) }
+
+  // --------------------------------------------------------------------- IPC
+  // omarchy-shell leninzapata.super-mouse-gestures <fn> — también la puerta de las autopruebas.
   Commons.ShellIpc {
     target: root.pluginId
 
     function state(): string {
       return JSON.stringify({
         version: root.manifest && root.manifest.version ? root.manifest.version : "",
+        settingsLoaded: root.settingsLoaded,
+        settingsBroken: root.settingsBroken,
+        enabled: root.settings.enabled,
+        devices: root.settings.devices,
+        running: engineProc.running,
+        pid: engineProc.running ? engineProc.processId : 0,
+        ready: root.engineReady,
+        lastError: root.lastError,
+        lastNotice: root.lastNotice,
+        lastEvent: root.lastEvent,
         language: Commons.I18n.language,
         name: strings.t("plugin.name")
       })
+    }
+
+    function toggle(): string {
+      if (!root.settingsLoaded) return "error: settings not loaded"
+      root.saveEnabled(!root.settings.enabled)
+      return root.settings.enabled ? "on" : "off"
+    }
+
+    function setEnabled(on: string): string {
+      if (!root.settingsLoaded) return "error: settings not loaded"
+      root.saveEnabled(on === "true" || on === "on" || on === "1")
+      return root.settings.enabled ? "on" : "off"
     }
   }
 }
