@@ -2,6 +2,15 @@
 
 > What changed, by version (newest first; the last 10 are kept).
 
+## 0.3.0 - 2026-12-20 22:27
+---
+- [new] A settings window, opened from the bar icon's menu: a Gestures tab with the rules grouped by app (global ones first), and a General tab with every setting. It works with the mouse or entirely with the keyboard, and has no free-text fields
+- [new] Create and edit rules without touching the JSON: record the gesture by drawing it (it is not run while recording), pick the app from the windows open now or Global, and choose a system action or capture a keyboard shortcut by pressing it. A rule with the same gesture for the same app is refused
+- [new] Turn a rule off or on, and delete it in two steps, from the list. Fields the window does not know are kept, and rules with commands (`argv`) are shown but still edited in `gestures.json`
+- [new] Diagonal strokes ↗ ↖ ↘ ↙ (written `9 7 3 1` in `gestures.json`, as on a numeric keypad), on by default and switchable in General. The rounded corner of an L still reads as two straight strokes
+- [new] Choose the mouse by moving it (Detect), pick the apps where the right button is left alone from the open windows, and capture the emergency shortcut by pressing it. A shortcut Hyprland already uses for something else is refused and the previous one stays
+- [fix] Detecting the mouse no longer fails when a mouse is unplugged while it listens
+
 ## 0.2.0 - 2026-12-20 15:56
 ---
 - [new] Rules can send a keyboard shortcut to the window under the cursor, e.g. `{"shortcut": "CTRL + W"}`, so browser gestures (close, new or restore a tab, reload, previous and next tab) work without a browser extension. The focus stays where it was
