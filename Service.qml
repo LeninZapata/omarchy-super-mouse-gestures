@@ -479,11 +479,35 @@ Item {
     }
   }
 
+  // ------------------------------------------- apps instaladas (M7.T2.S1, D2)
+  // `engine/main.py --apps`: [{name, class}] de los .desktop. Se relee al abrir la ventana (una app
+  // recién instalada aparece sin reiniciar nada).
+  property var installedApps: []
+  function refreshApps() { if (!appsProc.running) appsProc.exec(["python3", "-E", "-s", enginePath, "--apps"]) }
+
+  Process {
+    id: appsProc
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var out = []
+        try {
+          var list = JSON.parse(text)
+          for (var i = 0; i < list.length && out.length < 1000; i++) {
+            var a = list[i]
+            if (a && typeof a.name === "string" && typeof a["class"] === "string" && a.name && a["class"])
+              out.push({ name: a.name.slice(0, 80), "class": a["class"].slice(0, 120) })
+          }
+        } catch (e) {}
+        root.installedApps = out
+      }
+    }
+  }
+
   // ------------------------------------------------- ventana de ajustes (M7)
   readonly property int settingsWidth: 900
   readonly property int settingsHeight: 640
   property bool settingsOpen: false
-  function openSettings() { settingsOpen = true; settingsFocusTimer.restart() }
+  function openSettings() { settingsOpen = true; settingsFocusTimer.restart(); refreshApps() }
   function closeSettings() { settingsOpen = false }
   // Hyprland la coloca a su aire: tras mostrarse se le da tamaño, se centra y se enfoca.
   Timer {
@@ -535,6 +559,9 @@ Item {
         name: strings.t("plugin.name")
       })
     }
+
+    // Apps instaladas como las ve el editor (D2).
+    function apps(): string { return JSON.stringify(root.installedApps) }
 
     // Reglas como las ve la ventana (para las autopruebas).
     function rules(): string {

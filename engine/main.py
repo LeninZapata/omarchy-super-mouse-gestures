@@ -17,6 +17,7 @@ import sys
 import threading
 import time
 
+import apps as apps_mod
 import devices
 import hypr
 import rules as rules_mod
@@ -434,9 +435,13 @@ def main(argv=None) -> int:
     # Pruebas: un virtual con otro nombre, para que el test nunca tome el del motor real.
     parser.add_argument("--virtual-name", default=devices.VIRTUAL_NAME, help=argparse.SUPPRESS)
     parser.add_argument("--fake-context", help=argparse.SUPPRESS)  # pruebas: JSON {x,y,address,class,workspace}
+    parser.add_argument("--apps", action="store_true", help="list installed apps (name + window class) as JSON")
     parser.add_argument("--explain", metavar="SEQ", help="print which rule a sequence runs (with --class)")
     parser.add_argument("--class", dest="window_class", default="", help="window class for --explain")
     args = parser.parse_args(argv)
+    if args.apps:
+        print(json.dumps(apps_mod.list_apps()))
+        return 0
     if args.explain is not None:
         return cmd_explain(args)
     if args.run:
