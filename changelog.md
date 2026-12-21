@@ -2,6 +2,10 @@
 
 > What changed, by version (newest first; the last 10 are kept).
 
+## 0.5.1 - 2026-12-21 13:39
+---
+- [fix] The right click could stop reaching apps after the gestures came back from a pause (for example when Super Keyboard Lock unlocks on the press of the fifth click). The mouse was taken while a button was still held, so the desktop never saw that button released. The gestures now wait until every mouse button is up before taking the mouse
+
 ## 0.5.0 - 2026-12-20 23:50
 ---
 - [new] Gestures pause while Super Keyboard Lock (0.1.3 or later) has anything locked, so a gesture cannot send keyboard shortcuts then. They come back by themselves when everything is unlocked, and your on/off setting is never changed. The bar icon dims and says why

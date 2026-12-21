@@ -324,10 +324,12 @@ def cmd_run(args) -> int:
                     continue
                 fd = os.open(d.path, os.O_RDONLY | os.O_NONBLOCK)
                 try:
-                    devices.grab(fd)
+                    held = devices.grab_when_idle(fd)
                 except OSError:
                     os.close(fd)
                     raise
+                if held:
+                    emit("error", msg=f"{d.name}: grabbed with buttons still down {held}")
                 fds[fd] = d
                 new.append(d)
             return new

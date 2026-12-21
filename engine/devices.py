@@ -124,6 +124,9 @@ EVENT_FMT = "llHHi"
 EVENT_SIZE = struct.calcsize(EVENT_FMT)
 
 EVIOCGRAB = 0x40044590          # _IOW('E', 0x90, int)
+KEY_BYTES = 0x300 // 8          # (KEY_MAX + 1) / 8
+EVIOCGKEY = (2 << 30) | (KEY_BYTES << 16) | (ord("E") << 8) | 0x18   # _IOC(READ, 'E', 0x18, len)
+MOUSE_BUTTONS = range(0x110, 0x118)   # BTN_LEFT … BTN_TASK
 UI_SET_EVBIT = 0x40045564       # _IOW('U', 100, int)
 UI_SET_KEYBIT = 0x40045565
 UI_SET_RELBIT = 0x40045566
@@ -213,6 +216,39 @@ def grab(fd: int, on: bool = True) -> None:
     """EVIOCGRAB: mientras dura, los eventos de ese ratón solo llegan a este fd (Hyprland deja
     de verlo). El kernel lo suelta solo si el proceso muere: por eso no hay botón «tragado»."""
     fcntl.ioctl(fd, EVIOCGRAB, 1 if on else 0)
+
+
+def buttons_down(fd: int) -> list:
+    """EVIOCGKEY: botones del ratón que el kernel tiene pulsados AHORA (sin leer eventos)."""
+    buf = bytearray(KEY_BYTES)
+    fcntl.ioctl(fd, EVIOCGKEY, buf)
+    return [c for c in MOUSE_BUTTONS if buf[c // 8] >> (c % 8) & 1]
+
+
+def grab_when_idle(fd: int, timeout: float = 5.0, poll: float = 0.02) -> list:
+    """Toma el ratón solo con todos sus botones sueltos. Si se toma con uno pulsado, Hyprland vio la
+    pulsación pero la suelta llega solo a nosotros: el botón le queda pulsado para siempre y, si era el
+    derecho, ninguna app vuelve a recibir un clic derecho (pasó el 2026-12-21: Keyboard Lock desbloquea
+    al PULSAR el 5.º clic y reanuda los gestos con el dedo aún abajo). Tras tomarlo se mira otra vez, por
+    si se pulsó en medio. EBUSY (otro lo tiene tomado un instante) también se reintenta.
+    Al pasar `timeout` lo toma igual y devuelve los botones que seguían pulsados (para avisar)."""
+    end = time.monotonic() + timeout
+    while True:
+        late = time.monotonic() >= end
+        if not late and buttons_down(fd):
+            time.sleep(poll)
+            continue
+        try:
+            grab(fd)
+        except OSError as e:
+            if e.errno != 16 or late:   # 16 = EBUSY
+                raise
+            time.sleep(poll)
+            continue
+        held = buttons_down(fd)
+        if not held or late:
+            return held
+        grab(fd, False)
 
 
 def capabilities(devs: list) -> tuple:
