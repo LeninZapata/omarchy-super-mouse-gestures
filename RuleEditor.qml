@@ -24,6 +24,7 @@ Item {
   signal closed()
 
   readonly property bool recording: service ? service.recording : false
+  readonly property bool typing: descField.activeFocus     // escribiendo la descripción: R y C son letras
   readonly property string problem: service && service.gesturesDoc ? Rules.check(service.gesturesDoc, draft, editIndex) : "file"
 
   function t(k) { return win ? win.t(k) : k }
@@ -35,6 +36,7 @@ Item {
     editIndex = rule ? index : -1
     editKey = rule ? Rules.fingerprint(rule) : ""
     draft = Rules.draftOf(rule)
+    descField.text = draft.description
     capturing = false
     recordNote = ""
     saveError = ""
@@ -284,6 +286,28 @@ Item {
             fontFamily: ed.win.fontFamily
             onClicked: { if (ed.recording) ed.service.cancelRecording(); ed.capturing = true; ed.forceActiveFocus() }
           }
+        }
+      }
+
+      // ---- descripción (D4): el único campo de texto; opcional
+      SettingCard {
+        width: parent.width
+        below: true
+        title: ed.t("editor.description")
+        description: ed.t("editor.descriptionDesc")
+        hasCursor: descField.activeFocus
+        fontFamily: ed.win.fontFamily
+        TextField {
+          id: descField
+          objectName: "descriptionField"
+          width: Math.min(col.width - 2 * Style.spacing.rowPaddingX, Style.space(460))
+          maximumLength: Rules.DESCRIPTION_MAX
+          placeholderText: ed.t("editor.descriptionPlaceholder")
+          font.family: ed.win.fontFamily
+          onTextEdited: ed.setDraft("description", text)
+          onAccepted: ed.save()
+          // Esc sale del campo (el siguiente Esc ya cierra el editor).
+          Keys.onEscapePressed: function(event) { ed.forceActiveFocus(); event.accepted = true }
         }
       }
 

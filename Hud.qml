@@ -37,8 +37,10 @@ PanelWindow {
   }
 
   function labelFor(ev) {
-    if (ev.match) return strings.t("action." + ev.match)
-    return ev.label ? String(ev.label).slice(0, 80) : ""
+    // D4: la descripción de la regla (su `label`) gana al nombre del builtin. En un builtin el motor
+    // solo manda `label` si la regla trae uno propio.
+    if (ev.label) return String(ev.label).slice(0, 80)
+    return ev.match ? strings.t("action." + ev.match) : ""
   }
 
   function handle(ev) {

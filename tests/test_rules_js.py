@@ -11,7 +11,7 @@ SCRIPT = r"""
 const fs = require('fs'), a = require('assert');
 const R = new Function(fs.readFileSync(process.argv[1], 'utf8').replace('.pragma library', '') +
   ';return {parse, serialize, arrows, appLabel, groups, flat, withEnabled, withoutRule, fingerprint,' +
-  'BUILTINS, appPattern, appKey, isSequence, chord, draftOf, conflict, check, ruleFromDraft, withRule}')();
+  'BUILTINS, appPattern, appKey, cleanDescription, DESCRIPTION_MAX, isSequence, chord, draftOf, conflict, check, ruleFromDraft, withRule}')();
 
 const text = JSON.stringify({
   version: 1, extra: {keep: true},
@@ -74,7 +74,7 @@ a.ok(R.isSequence('U9') && !R.isSequence('UU') && !R.isSequence('X') && !R.isSeq
 a.equal(R.chord(['SHIFT', 'CTRL'], 'TAB'), 'CTRL + SHIFT + TAB');
 a.equal(R.chord([], 'F5'), 'F5');
 a.equal(R.chord(['CTRL'], 'a;b'), '', 'unsafe key names are refused');
-a.deepEqual(R.draftOf(p.doc.rules[1]), {sequence: 'DR', app: '^google-chrome$', kind: 'shortcut', value: 'CTRL + W'});
+a.deepEqual(R.draftOf(p.doc.rules[1]), {sequence: 'DR', app: '^google-chrome$', kind: 'shortcut', value: 'CTRL + W', description: 'Close tab'});
 const d0 = {sequence: 'DR', app: '^google-chrome$', kind: 'shortcut', value: 'CTRL + T'};
 a.equal(R.check(p.doc, d0, -1), 'duplicate');
 a.equal(R.check(p.doc, d0, 1), '', 'editing itself is not a duplicate');
@@ -82,7 +82,7 @@ a.equal(R.check(p.doc, Object.assign({}, d0, {app: null}), -1), '', 'same sequen
 a.equal(R.check(p.doc, Object.assign({}, d0, {sequence: ''}), -1), 'noSequence');
 a.equal(R.check(p.doc, {sequence: 'U', app: null, kind: 'builtin', value: 'nope'}, -1), 'noAction');
 a.equal(R.check(p.doc, {sequence: 'L', app: null, kind: 'builtin', value: 'window.minimize'}, -1), 'duplicate', 'a disabled rule still counts');
-// editar: conserva campos; label fuera solo si cambia la acción
+// editar: conserva campos; la etiqueta es la descripción del borrador (D4): vacía = sin label
 const same = R.ruleFromDraft(p.doc.rules[1], Object.assign({}, R.draftOf(p.doc.rules[1]), {sequence: '9'}));
 a.equal(same.label, 'Close tab'); a.equal(same.note, 'mine'); a.equal(same.sequence, '9');
 const changed = R.ruleFromDraft(p.doc.rules[1], d0);
@@ -92,6 +92,13 @@ a.deepEqual(fresh, {sequence: 'U', app: null, action: {builtin: 'workspace.next'
 a.equal(R.withRule(p.doc, -1, '', fresh).rules.length, 6);
 a.equal(R.withRule(p.doc, 1, k1, changed).rules[1].action.shortcut, 'CTRL + T');
 a.equal(R.withRule(p.doc, 1, 'stale', changed), null);
+// D4: descripción → label, limpia (una línea, sin control, ≤ 60), y nunca se interpreta.
+const described = R.ruleFromDraft(null, {sequence: 'U', app: null, kind: 'builtin', value: 'workspace.next', description: '  <b>Next</b>\n\tdesk  '});
+a.equal(described.label, '<b>Next</b> desk', 'markup is kept as text, spaces and control chars folded');
+a.equal(R.cleanDescription('x'.repeat(80)).length, R.DESCRIPTION_MAX);
+a.equal(R.cleanDescription(null), '');
+const cleared = R.ruleFromDraft(p.doc.rules[1], Object.assign({}, R.draftOf(p.doc.rules[1]), {description: '   '}));
+a.equal(cleared.label, undefined, 'an empty description removes the label');
 console.log(JSON.stringify(R.BUILTINS));
 
 // D1: la app no distingue mayúsculas: mismo grupo y duplicado.

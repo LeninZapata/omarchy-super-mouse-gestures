@@ -77,7 +77,7 @@ class Rule:
         return [arg.format_map(_Missing(values)) for arg in self.argv]
 
     def describe(self) -> dict:
-        """Lo que va en los eventos: el HUD traduce `match` si es un builtin, o usa `label`."""
+        """Lo que va en los eventos: el HUD usa `label` si viene (la descripción, D4); si no, traduce `match`."""
         if self.shortcut:
             fallback = " + ".join(self.shortcut[0].split() + [self.shortcut[1]])
         else:

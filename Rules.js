@@ -143,14 +143,23 @@ function chord(mods, key) {
 
 // Borrador del editor: { sequence, app (regex o null), kind ("builtin" | "shortcut"), value }.
 function draftOf(rule) {
-  if (!rule) return { sequence: "", app: null, kind: "builtin", value: "" }
+  if (!rule) return { sequence: "", app: null, kind: "builtin", value: "", description: "" }
   var act = actionOf(rule)
   return {
     sequence: typeof rule.sequence === "string" ? rule.sequence : "",
     app: typeof rule.app === "string" ? rule.app : null,
     kind: act.kind === "shortcut" ? "shortcut" : "builtin",
-    value: act.kind === "shortcut" || act.kind === "builtin" ? act.value : ""
+    value: act.kind === "shortcut" || act.kind === "builtin" ? act.value : "",
+    description: typeof rule.label === "string" ? cleanDescription(rule.label) : ""
   }
+}
+
+// Descripción de una regla (D4): el único texto libre de la ventana. Una línea, sin caracteres de
+// control, espacios juntados, como mucho DESCRIPTION_MAX. Se pinta siempre como texto plano.
+var DESCRIPTION_MAX = 60
+function cleanDescription(text) {
+  return String(text === undefined || text === null ? "" : text)
+    .replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, DESCRIPTION_MAX).trim()
 }
 
 // Índice de otra regla con la misma secuencia y la misma app (apagada también cuenta); -1 si no.
@@ -179,10 +188,12 @@ function ruleFromDraft(original, draft) {
   r.sequence = draft.sequence
   r.app = draft.app
   var before = original ? actionOf(original) : { kind: "", value: "" }
-  if (before.kind !== draft.kind || before.value !== draft.value) {
+  if (before.kind !== draft.kind || before.value !== draft.value)
     r.action = draft.kind === "builtin" ? { builtin: draft.value } : { shortcut: draft.value }
-    delete r.label
-  }
+  // D4: la etiqueta es la descripción del editor; vacía = sin `label` (el nombre sale de la acción).
+  var label = cleanDescription(draft.description)
+  if (label) r.label = label
+  else delete r.label
   return r
 }
 

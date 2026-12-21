@@ -142,5 +142,9 @@
   "hint.toggleApp": "add/remove",
   "editor.appGlobal": "in every app",
   "editor.appOpen": "open · %1",
-  "editor.appSearch": "Search apps…"
+  "editor.appSearch": "Search apps…",
+  "editor.description": "Description (optional)",
+  "editor.descriptionDesc": "What this gesture does, in your own words. Shown in the list and while drawing. Empty: the name comes from the action.",
+  "editor.descriptionPlaceholder": "For example: Close tab",
+  "hint.leaveField": "leave the field"
 }

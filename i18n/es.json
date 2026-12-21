@@ -142,5 +142,9 @@
   "hint.toggleApp": "poner/quitar",
   "editor.appGlobal": "en todas las apps",
   "editor.appOpen": "abierta · %1",
-  "editor.appSearch": "Buscar app…"
+  "editor.appSearch": "Buscar app…",
+  "editor.description": "Descripción (opcional)",
+  "editor.descriptionDesc": "Qué hace este gesto, con tus palabras. Sale en la lista y al dibujarlo. Vacía: el nombre sale de la acción.",
+  "editor.descriptionPlaceholder": "Por ejemplo: Cerrar pestaña",
+  "hint.leaveField": "salir del campo"
 }

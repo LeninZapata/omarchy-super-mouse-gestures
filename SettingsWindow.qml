@@ -679,6 +679,7 @@ FloatingWindow {
           model: win.capturingShortcut ? [{ keys: "esc", hint: "hint.cancel" }]
             : win.editing
             ? (editor.capturing ? [{ keys: "esc", hint: "hint.cancel" }]
+               : editor.typing ? [{ keys: "enter", hint: "hint.save" }, { keys: "esc", hint: "hint.leaveField" }]
                : [{ keys: "r", hint: "hint.record" }].concat(editor.draft.kind === "shortcut" ? [{ keys: "c", hint: "hint.capture" }] : [])
                  .concat([{ keys: "enter", hint: "hint.save" }, { keys: "esc", hint: "hint.cancel" }]))
             : win.focusArea === "options"
