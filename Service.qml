@@ -145,6 +145,11 @@ Item {
   // Lleva el proceso al estado que piden los ajustes. Se llama tras cada cambio.
   function reconcile() {
     if (!settingsLoaded || shuttingDown) return
+    // En pausa (E1, Keyboard Lock con algo bloqueado): motor parado, `enabled` intacto.
+    if (paused) {
+      if (engineProc.running && !stopRequested) stopEngine()
+      return
+    }
     // Escuchando qué ratón se mueve (C5): el motor suelta el suyo, si no --probe no lo oiría.
     if (probing) {
       if (engineProc.running && !stopRequested) stopEngine()
@@ -371,6 +376,32 @@ Item {
     return saveGestures(next) ? "" : "stale"
   }
 
+  // ------------------------------------------------ pausa temporal (M4.T2.S5, E1)
+  // Otro plugin (Super Keyboard Lock, mientras tiene algo bloqueado) pide que los gestos no
+  // funcionen: el motor se para y suelta el ratón, pero `enabled` NO cambia ni se guarda nada. Cada
+  // dueño pide y suelta la suya; vuelve cuando no queda ninguna. Reiniciar el shell la borra.
+  property var pauseOwners: []
+  readonly property bool paused: pauseOwners.length > 0
+
+  function pauseOwner(owner) {
+    var o = String(owner || "")
+    return /^[a-z0-9._-]{1,40}$/.test(o) ? o : ""
+  }
+  function pause(owner) {
+    var o = pauseOwner(owner)
+    if (!o) return false
+    if (pauseOwners.indexOf(o) < 0) { pauseOwners = pauseOwners.concat([o]); log("pause " + o) }
+    reconcile()
+    return true
+  }
+  function resume(owner) {
+    var o = pauseOwner(owner)
+    if (!o) return false
+    if (pauseOwners.indexOf(o) >= 0) { pauseOwners = pauseOwners.filter(function(x) { return x !== o }); log("resume " + o) }
+    reconcile()
+    return true
+  }
+
   // ------------------------------------------- elegir el ratón (M7.T1.S5, C5)
   // `--probe` escucha SIN tomar todos los ratones unos segundos y dice cuál se movió más. Ese pasa
   // a ser `devices` (uno solo; varios, a mano en settings.json). Mientras escucha el motor está
@@ -550,6 +581,8 @@ Item {
         lastEvent: root.lastEvent,
         eventCount: root.eventCount,
         settingsOpen: root.settingsOpen,
+        paused: root.paused,
+        pauseOwners: root.pauseOwners,
         probing: root.probing,
         probeResult: root.probeResult,
         emergencyShortcut: root.settings.emergencyShortcut,
@@ -574,6 +607,10 @@ Item {
     }
 
     function openSettings(): string { root.openSettings(); return "ok" }
+
+    // Pausa temporal (E1): la usa Super Keyboard Lock mientras tiene algo bloqueado. `owner` = quién.
+    function pause(owner: string): string { return root.pause(owner) ? "paused" : "error: bad owner" }
+    function resume(owner: string): string { return root.resume(owner) ? (root.paused ? "still paused" : "resumed") : "error: bad owner" }
 
     // Elegir el ratón (C5). "test" = cuenta también el ratón falso de las pruebas.
     function probe(mode: string): string { return root.startProbe(mode === "test") ? "ok" : "busy" }

@@ -486,7 +486,8 @@ FloatingWindow {
             SettingCard {
               width: parent.width
               title: win.t("card.enabled")
-              description: win.t(win.settings.devices.length ? "card.enabled.desc" : "card.enabled.noDevice")
+              description: win.service && win.service.paused ? win.t("card.enabled.paused")
+                           : win.t(win.settings.devices.length ? "card.enabled.desc" : "card.enabled.noDevice")
               hasCursor: win.currentRow === "enabled"
               fontFamily: win.fontFamily
               ButtonGroup {

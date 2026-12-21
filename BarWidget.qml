@@ -14,6 +14,7 @@ BarWidget {
 
   readonly property var service: bar && bar.shell ? bar.shell.firstPartyServiceFor("leninzapata.super-mouse-gestures") : null
   readonly property bool gesturesOn: service ? service.settings.enabled === true : false
+  readonly property bool gesturesPaused: service ? service.paused === true : false
   property bool popupOpen: false
   function close() { popupOpen = false }
 
@@ -24,8 +25,9 @@ BarWidget {
     anchors.fill: parent
     bar: root.bar
     text: "\u{F07CB}"
-    opacity: root.gesturesOn ? 1 : 0.45
-    tooltipText: root.gesturesOn ? strings.t("bar.tooltipOn") : strings.t("bar.tooltipOff")
+    // En pausa (E1) se ve como apagado, y el texto dice por qué y que vuelven solos.
+    opacity: root.gesturesOn && !root.gesturesPaused ? 1 : 0.45
+    tooltipText: root.gesturesPaused ? strings.t("bar.tooltipPaused") : root.gesturesOn ? strings.t("bar.tooltipOn") : strings.t("bar.tooltipOff")
     onPressed: function(mouseButton) {
       if (!root.service) return
       if (mouseButton === Qt.RightButton) root.popupOpen = !root.popupOpen

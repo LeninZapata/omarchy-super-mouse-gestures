@@ -146,5 +146,7 @@
   "editor.description": "Description (optional)",
   "editor.descriptionDesc": "What this gesture does, in your own words. Shown in the list and while drawing. Empty: the name comes from the action.",
   "editor.descriptionPlaceholder": "For example: Close tab",
-  "hint.leaveField": "leave the field"
+  "hint.leaveField": "leave the field",
+  "bar.tooltipPaused": "Mouse gestures paused: something is locked in Keyboard Lock. They come back on their own when it is unlocked.",
+  "card.enabled.paused": "Paused: something is locked in Keyboard Lock. They come back on their own when it is unlocked."
 }

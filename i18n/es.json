@@ -146,5 +146,7 @@
   "editor.description": "Descripción (opcional)",
   "editor.descriptionDesc": "Qué hace este gesto, con tus palabras. Sale en la lista y al dibujarlo. Vacía: el nombre sale de la acción.",
   "editor.descriptionPlaceholder": "Por ejemplo: Cerrar pestaña",
-  "hint.leaveField": "salir del campo"
+  "hint.leaveField": "salir del campo",
+  "bar.tooltipPaused": "Gestos del ratón en pausa: hay algo bloqueado en Keyboard Lock. Vuelven solos al desbloquear.",
+  "card.enabled.paused": "En pausa: hay algo bloqueado en Keyboard Lock. Vuelven solos al desbloquear."
 }
