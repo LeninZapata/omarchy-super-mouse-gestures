@@ -120,19 +120,25 @@ Item {
     }
   }
 
-  // App de la regla que no está abierta ahora: se enseña igual, elegida.
-  readonly property var appChoices: {
-    var list = [{ app: null, label: t("rules.global") }]
-    var have = false, seen = {}
-    for (var i = 0; i < openClasses.length; i++) {
-      var p = Rules.appPattern(openClasses[i])
-      if (seen[Rules.appKey(p)]) continue
-      seen[Rules.appKey(p)] = true
-      // La app de la regla con otra mayúscula es la misma (D1): se enseña la de la regla, elegida.
-      if (Rules.appKey(p) === Rules.appKey(draft.app)) { have = true; p = draft.app }
-      list.push({ app: p, label: openClasses[i] })
+  // Opciones del buscador de apps (D3): Global, las abiertas ahora, luego todas las instaladas
+  // (`--apps`) y, si la regla tiene una app que no sale en ninguna, esa también. `value` = la regex
+  // de la regla ("" = Global). Una app con otra mayúscula es la misma (D1): se queda la de la regla.
+  readonly property var appOptions: {
+    var installed = service ? service.installedApps : []
+    var nameOf = {}
+    for (var n = 0; n < installed.length; n++) nameOf[installed[n]["class"].toLowerCase()] = installed[n].name
+    var list = [{ value: "", label: t("rules.global"), description: t("editor.appGlobal") }], seen = {}
+    function add(pattern, label, desc) {
+      var k = Rules.appKey(pattern)
+      if (seen[k]) return
+      seen[k] = true
+      list.push({ value: k === Rules.appKey(draft.app) ? draft.app : pattern, label: label, description: desc })
     }
-    if (draft.app !== null && !have) list.push({ app: draft.app, label: Rules.appLabel(draft.app) })
+    for (var i = 0; i < openClasses.length; i++)
+      add(Rules.appPattern(openClasses[i]), nameOf[openClasses[i].toLowerCase()] || openClasses[i], t("editor.appOpen").arg(openClasses[i]))
+    for (var j = 0; j < installed.length; j++)
+      add(Rules.appPattern(installed[j]["class"]), installed[j].name, installed[j]["class"])
+    if (draft.app !== null) add(draft.app, Rules.appLabel(draft.app), draft.app)
     return list
   }
 
@@ -186,18 +192,20 @@ Item {
         title: ed.t("editor.app")
         description: ed.t("editor.appDesc")
         fontFamily: ed.win.fontFamily
-        Flow {
-          width: col.width - 2 * Style.spacing.rowPaddingX
-          spacing: Style.space(6)
-          Repeater {
-            model: ed.appChoices
-            Chip {
-              required property var modelData
-              win: ed.win
-              text: modelData.label
-              selected: modelData.app === ed.draft.app
-              onClicked: ed.setDraft("app", modelData.app)
-            }
+        SearchableDropdown {
+          id: appPicker
+          objectName: "appPicker"
+          width: Math.min(col.width - 2 * Style.spacing.rowPaddingX, Style.space(460))
+          showLabel: false
+          options: ed.appOptions
+          value: ed.draft.app === null ? "" : ed.draft.app
+          placeholderText: ed.t("editor.appSearch")
+          foreground: ed.win.fg; background: ed.win.bg; accent: ed.win.accent; fontFamily: ed.win.fontFamily
+          onChanged: function(v) {
+            ed.setDraft("app", v === "" ? null : v)
+            // Elegir rompe el binding de `value`: se repone, y el foco vuelve al editor (R, C, Enter).
+            value = Qt.binding(function() { return ed.draft.app === null ? "" : ed.draft.app })
+            ed.forceActiveFocus()
           }
         }
       }

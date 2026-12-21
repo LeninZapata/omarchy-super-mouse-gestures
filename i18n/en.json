@@ -99,7 +99,7 @@
   "editor.record": "Record",
   "editor.stop": "Stop",
   "editor.app": "App",
-  "editor.appDesc": "Global works everywhere. An app's rule wins over the global one with the same gesture. The list shows the apps open now.",
+  "editor.appDesc": "Global works everywhere. An app's rule wins over the global one with the same gesture. Search the installed apps, even if they are not open; the open ones come first.",
   "editor.action": "Action",
   "editor.actionDesc": "A system action, or keys sent to the window under the pointer.",
   "editor.kindBuiltin": "System action",
@@ -139,5 +139,8 @@
   "card.emergency.conflict": "%1 is used by another shortcut: there is no emergency stop right now. Capture another.",
   "hint.detect": "detect",
   "hint.choose": "choose app",
-  "hint.toggleApp": "add/remove"
+  "hint.toggleApp": "add/remove",
+  "editor.appGlobal": "in every app",
+  "editor.appOpen": "open · %1",
+  "editor.appSearch": "Search apps…"
 }

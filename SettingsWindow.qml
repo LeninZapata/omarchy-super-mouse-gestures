@@ -53,6 +53,13 @@ FloatingWindow {
   function closeEditor() { editing = false; keys.forceActiveFocus() }
   onCurrentRowChanged: armedDelete = -1
 
+  // Nombre de la app instalada para el encabezado de su grupo (D3): «Google Chrome», no «google-chrome».
+  readonly property var appNames: {
+    var out = {}, list = service ? service.installedApps : []
+    for (var i = 0; i < list.length; i++) out[Rules.appKey(Rules.appPattern(list[i]["class"]))] = list[i].name
+    return out
+  }
+
   function ruleAt(index) {
     for (var i = 0; i < ruleList.length; i++) if (ruleList[i].index === index) return ruleList[i]
     return null
@@ -382,7 +389,8 @@ FloatingWindow {
                 spacing: Style.space(8)
 
                 PanelSectionHeader {
-                  text: (group.modelData.app === null ? win.t("rules.global") : group.modelData.appLabel).toUpperCase()
+                  text: (group.modelData.app === null ? win.t("rules.global")
+                         : win.appNames[Rules.appKey(group.modelData.app)] || group.modelData.appLabel).toUpperCase()
                   foreground: win.fg; fontFamily: win.fontFamily; topPadding: Style.space(6)
                 }
 

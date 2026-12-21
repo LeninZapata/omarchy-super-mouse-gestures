@@ -99,7 +99,7 @@
   "editor.record": "Grabar",
   "editor.stop": "Parar",
   "editor.app": "App",
-  "editor.appDesc": "Global vale en todas partes. La regla de una app gana a la global con el mismo gesto. La lista muestra las apps abiertas ahora.",
+  "editor.appDesc": "Global vale en todas partes. La regla de una app gana a la global con el mismo gesto. Busca entre las apps instaladas, aunque no estén abiertas; las abiertas salen primero.",
   "editor.action": "Acción",
   "editor.actionDesc": "Una acción del sistema, o teclas que se mandan a la ventana bajo el cursor.",
   "editor.kindBuiltin": "Acción del sistema",
@@ -139,5 +139,8 @@
   "card.emergency.conflict": "%1 lo usa otro atajo: ahora no hay freno de emergencia. Captura otro.",
   "hint.detect": "detectar",
   "hint.choose": "elegir app",
-  "hint.toggleApp": "poner/quitar"
+  "hint.toggleApp": "poner/quitar",
+  "editor.appGlobal": "en todas las apps",
+  "editor.appOpen": "abierta · %1",
+  "editor.appSearch": "Buscar app…"
 }
