@@ -2,6 +2,13 @@
 
 > What changed, by version (newest first; the last 10 are kept).
 
+## 0.4.0 - 2026-12-20 23:24
+---
+- [new] Pick the app of a rule from every installed app, even if it is not open, with a search box. Global stays the default and the open apps come first. The list of rules shows the app's name (Google Chrome) instead of its window class
+- [new] An optional description for each rule, shown in the list and next to the arrows while you draw. It is the only text field in the window: one line, up to 60 characters, always shown as plain text
+- [update] Apps are matched without regard to case, in rules and in the apps without gestures, so `google-chrome` and `Google-chrome` are the same app
+- [fix] A warning the on-screen keys logged on every gesture is gone
+
 ## 0.3.0 - 2026-12-20 22:27
 ---
 - [new] A settings window, opened from the bar icon's menu: a Gestures tab with the rules grouped by app (global ones first), and a General tab with every setting. It works with the mouse or entirely with the keyboard, and has no free-text fields
