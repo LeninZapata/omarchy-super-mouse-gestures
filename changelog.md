@@ -2,6 +2,11 @@
 
 > What changed, by version (newest first; the last 10 are kept).
 
+## 0.5.0 - 2026-12-20 23:50
+---
+- [new] Gestures pause while Super Keyboard Lock (0.1.3 or later) has anything locked, so a gesture cannot send keyboard shortcuts then. They come back by themselves when everything is unlocked, and your on/off setting is never changed. The bar icon dims and says why
+- [new] Other plugins can pause and resume the gestures over IPC (`pause <owner>`, `resume <owner>`); they come back only when every owner has resumed
+
 ## 0.4.0 - 2026-12-20 23:24
 ---
 - [new] Pick the app of a rule from every installed app, even if it is not open, with a search box. Global stays the default and the open apps come first. The list of rules shows the app's name (Google Chrome) instead of its window class
