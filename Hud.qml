@@ -77,8 +77,11 @@ PanelWindow {
     function onEngineEvent(ev) { hud.handle(ev) }
   }
 
-  screen: screenAt(px, py)
-  visible: shown && wanted && screen !== null
+  // La pantalla va en una propiedad propia (como en Trail.qml): leer `screen` dentro de `visible`
+  // daba «Binding loop detected for property visible» al cambiar de monitor.
+  readonly property var target: screenAt(px, py)
+  screen: target
+  visible: shown && wanted && target !== null
   color: "transparent"
   exclusionMode: ExclusionMode.Ignore
   WlrLayershell.layer: WlrLayer.Overlay
@@ -89,8 +92,8 @@ PanelWindow {
   anchors { left: true; top: true }
   // Abajo a la derecha del punto de inicio, sin salirse de la pantalla.
   margins {
-    left: screen ? Math.max(0, Math.min(px - screen.x + gap, screen.width - implicitWidth)) : 0
-    top: screen ? Math.max(0, Math.min(py - screen.y + gap, screen.height - implicitHeight)) : 0
+    left: target ? Math.max(0, Math.min(px - target.x + gap, target.width - implicitWidth)) : 0
+    top: target ? Math.max(0, Math.min(py - target.y + gap, target.height - implicitHeight)) : 0
   }
   implicitWidth: box.implicitWidth
   implicitHeight: box.implicitHeight
