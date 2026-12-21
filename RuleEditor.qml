@@ -182,6 +182,8 @@ Item {
           objectName: "recordButton"
           text: ed.recording ? ed.t("editor.stop") : ed.t("editor.record")
           bordered: true
+          foreground: ed.recording ? Color.urgent : ed.win.accent
+          background: Util.alpha(foreground, 0.20)
           fontFamily: ed.win.fontFamily
           onClicked: ed.record()
         }
@@ -283,6 +285,7 @@ Item {
             visible: !ed.capturing
             text: ed.t("editor.capture")
             bordered: true
+            foreground: ed.win.accent; background: ed.win.primaryFill
             fontFamily: ed.win.fontFamily
             onClicked: { if (ed.recording) ed.service.cancelRecording(); ed.capturing = true; ed.forceActiveFocus() }
           }
@@ -342,6 +345,7 @@ Item {
             objectName: "saveButton"
             text: ed.t("editor.save")
             bordered: true
+            foreground: ed.win.accent; background: ed.win.primaryFill
             enabled: ed.problem === ""
             opacity: enabled ? 1 : 0.45
             fontFamily: ed.win.fontFamily

@@ -23,6 +23,8 @@ FloatingWindow {
   readonly property color mutedFg: Util.alpha(fg, 0.55)
   readonly property color lineColor: Util.alpha(fg, 0.14)
   readonly property color chipBg: Util.alpha(fg, 0.07)
+  // botones principales (nuevo gesto, grabar, capturar, guardar): acento del tema para que se vean primero
+  readonly property color primaryFill: Util.alpha(accent, 0.20)
   readonly property string fontFamily: Style.font.menuFamily
   readonly property int margin: Style.spacing.panelPadding
   readonly property real tabUnderline: Math.max(2, Style.space(3))
@@ -373,6 +375,7 @@ FloatingWindow {
                 anchors.verticalCenter: parent.verticalCenter
                 text: "+  " + win.t("rules.new")
                 bordered: true
+                foreground: win.accent; background: win.primaryFill
                 enabled: win.gesturesError === ""
                 opacity: enabled ? 1 : 0.45
                 fontFamily: win.fontFamily
