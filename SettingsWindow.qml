@@ -35,7 +35,7 @@ FloatingWindow {
   property string focusArea: "list"
   property int optCursor: 0
   readonly property var rows: tab === "general"
-    ? ["enabled", "hudStyle", "hudScale", "hudFailMs", "diagonals", "moveThreshold", "segmentMin", "maxSegments"].filter(function(r) {
+    ? ["enabled", "device", "passthrough", "emergency", "hudStyle", "hudScale", "hudFailMs", "diagonals", "moveThreshold", "segmentMin", "maxSegments"].filter(function(r) {
         return (r !== "hudScale" || Settings.showsKeys(settings.hudStyle)) && (r !== "hudFailMs" || settings.hudStyle !== "none")
       })
     : ruleList.map(function(v) { return "rule:" + v.index }).concat(["editJson", "openLog"])
@@ -70,6 +70,47 @@ FloatingWindow {
     armedDelete = -1
     service.deleteRule(v.index, v.key)
   }
+  // ---- sección Ratón (C5)
+  // Apps excluidas: las abiertas ahora + las que ya están en la lista aunque no estén abiertas.
+  readonly property var passChoices: {
+    var list = [], have = {}
+    var open = service ? service.openClasses : []
+    for (var i = 0; i < open.length; i++) {
+      var p = Rules.appPattern(open[i])
+      have[p] = true
+      list.push({ pattern: p, label: open[i] })
+    }
+    var cur = settings.passthroughApps || []
+    for (var j = 0; j < cur.length; j++) if (!have[cur[j]]) list.push({ pattern: cur[j], label: Rules.appLabel(cur[j]) })
+    return list
+  }
+  property int passCursor: 0
+  // Dentro de un Chip, `win` es la propiedad del Chip (null al nacer): ahí se usa `self`.
+  readonly property var self: win
+  function togglePass(pattern) { set("passthroughApps", Settings.toggledApps(settings.passthroughApps, pattern)) }
+
+  // Capturar el atajo de emergencia: la próxima combinación con tecla va al servicio, que mira
+  // si está libre antes de guardarla.
+  property bool capturingShortcut: false
+  function captureShortcut() { if (service) service.shortcutNote = ""; capturingShortcut = true; keys.forceActiveFocus() }
+
+  function deviceText() {
+    if (service && service.probing) return t("card.device.listening").arg(service.probeSeconds)
+    var r = service ? service.probeResult : ""
+    if (r === "none" || r === "failed") return t("card.device." + r)
+    var d = settings.devices
+    return d && d.length ? d.map(function(x) { return x.name }).join(", ") : t("card.device.empty")
+  }
+
+  function emergencyText() {
+    if (capturingShortcut) return t("card.emergency.capturing")
+    var note = service ? service.shortcutNote : ""
+    if (note === "taken") return t("card.emergency.taken").arg(service.shortcutNoteChord)
+    if (note) return t("card.emergency." + note)
+    if (service && service.shortcutConflict) return t("card.emergency.conflict").arg(service.shortcutConflict)
+    return t("card.emergency.desc")
+  }
+
   function currentRule() { return currentRow.indexOf("rule:") === 0 ? ruleAt(parseInt(currentRow.slice(5))) : null }
 
   title: t("settings.title")
@@ -92,11 +133,6 @@ FloatingWindow {
     return t("unit.px").arg(Commons.I18n.formatNumber(v))
   }
 
-  function deviceText() {
-    var d = settings.devices
-    if (!d || d.length === 0) return t("card.enabled.noDevice")
-    return t("card.enabled.desc").arg(d.map(function(x) { return x.name }).join(", "))
-  }
 
   // ←/→ sobre la tarjeta actual: lo mismo que los botones.
   function changeRow(dir) {
@@ -105,6 +141,7 @@ FloatingWindow {
     else if (r === "enabled") { if (service && service.settingsLoaded) service.saveEnabled(dir > 0) }
     else if (r === "hudStyle") set("hudStyle", cycle(Settings.HUD_STYLES, settings.hudStyle, dir))
     else if (r === "diagonals") set("diagonals", dir > 0)
+    else if (r === "passthrough") passCursor = Math.max(0, Math.min(passChoices.length - 1, passCursor + dir))
     else if (r !== "" && Settings.EDITABLE.indexOf(r) >= 0) stepKey(r, dir)
   }
 
@@ -116,16 +153,31 @@ FloatingWindow {
       if (armedDelete >= 0) pressDelete(v)
       else if (v && v.actionKind !== "argv" && v.actionKind !== "unknown") openEditor(v.index)
     }
+    else if (currentRow === "device") service.startProbe(false)
+    else if (currentRow === "passthrough") { var c = passChoices[Math.min(passCursor, passChoices.length - 1)]; if (c) togglePass(c.pattern) }
+    else if (currentRow === "emergency") captureShortcut()
     else if (currentRow === "editJson") service.openGestures()
     else if (currentRow === "openLog") service.openLog()
+  }
+
+  function generalHints() {
+    var r = currentRow
+    var mid = r === "device" ? [{ keys: "enter", hint: "hint.detect" }]
+      : r === "passthrough" ? [{ keys: "←/→", hint: "hint.choose" }, { keys: "enter", hint: "hint.toggleApp" }]
+      : r === "emergency" ? [{ keys: "enter", hint: "hint.capture" }]
+      : [{ keys: "←/→", hint: "hint.change" }]
+    return [{ keys: "↑/↓", hint: "hint.move" }].concat(mid).concat([{ keys: "esc", hint: "hint.back" }])
   }
 
   function enterOptions() { focusArea = "options"; optCursor = 0 }
   function backToList() { focusArea = "list"; keys.forceActiveFocus() }
 
-  onTabChanged: { if (editing) editor.close(); focusArea = "list"; optCursor = 0 }
+  onTabChanged: { if (editing) editor.close(); capturingShortcut = false; focusArea = "list"; optCursor = 0; if (service) service.refreshClasses() }
   onVisibleChanged: {
+    capturingShortcut = false
     if (!visible) { if (editing) editor.close(); return }
+    if (service) { service.refreshClasses(); service.shortcutNote = ""; service.probeResult = "" }
+    passCursor = 0
     tab = "general"
     focusArea = "list"
     optCursor = 0
@@ -157,6 +209,16 @@ FloatingWindow {
 
     Keys.onPressed: function(event) {
       if (win.editing) return            // el editor se queda con sus teclas; lo demás no hace nada
+      if (win.capturingShortcut) {
+        // Esc cancela; una combinación con tecla (no solo modificadores) va al servicio.
+        if (event.key === Qt.Key_Escape) win.capturingShortcut = false
+        else {
+          var chord = editor.chordFromEvent(event)
+          if (chord) { win.capturingShortcut = false; win.service.setEmergencyShortcut(chord) }
+        }
+        event.accepted = true
+        return
+      }
       if (event.key === Qt.Key_N && win.tab === "gestures" && win.gesturesError === "") { win.openEditor(-1); event.accepted = true; return }
       var up = event.key === Qt.Key_Up, down = event.key === Qt.Key_Down
       var left = event.key === Qt.Key_Left, right = event.key === Qt.Key_Right
@@ -415,7 +477,7 @@ FloatingWindow {
             SettingCard {
               width: parent.width
               title: win.t("card.enabled")
-              description: win.deviceText()
+              description: win.t(win.settings.devices.length ? "card.enabled.desc" : "card.enabled.noDevice")
               hasCursor: win.currentRow === "enabled"
               fontFamily: win.fontFamily
               ButtonGroup {
@@ -425,6 +487,85 @@ FloatingWindow {
                 value: win.settings.enabled ? "on" : "off"
                 foreground: win.fg; background: win.bg; accent: win.accent; fontFamily: win.fontFamily; fontSize: Style.font.caption
                 onChanged: function(v) { if (win.service && win.service.settingsLoaded) win.service.saveEnabled(v === "on") }
+              }
+            }
+
+            // ---- Ratón (C5): cuál, dónde no, y el freno de emergencia
+            PanelSectionHeader { text: win.t("section.mouse").toUpperCase(); foreground: win.fg; fontFamily: win.fontFamily; topPadding: Style.space(10) }
+
+            SettingCard {
+              width: parent.width
+              title: win.t("card.device")
+              description: win.deviceText()
+              hasCursor: win.currentRow === "device"
+              fontFamily: win.fontFamily
+              Button {
+                objectName: "detectButton"
+                text: win.service && win.service.probing ? win.t("settings.listening") : win.t("settings.detect")
+                bordered: true
+                enabled: !(win.service && win.service.probing)
+                opacity: enabled ? 1 : 0.6
+                fontFamily: win.fontFamily
+                onClicked: win.service.startProbe(false)
+              }
+            }
+
+            SettingCard {
+              width: parent.width
+              below: true
+              title: win.t("card.passthrough")
+              description: win.t("card.passthrough.desc")
+              hasCursor: win.currentRow === "passthrough"
+              fontFamily: win.fontFamily
+              Flow {
+                width: generalCol.width - 2 * Style.spacing.rowPaddingX
+                spacing: Style.space(6)
+                Repeater {
+                  model: win.passChoices
+                  Chip {
+                    required property var modelData
+                    required property int index
+                    objectName: "pass-" + modelData.label
+                    win: self
+                    text: modelData.label
+                    selected: (self.settings.passthroughApps || []).indexOf(modelData.pattern) >= 0
+                    hasCursor: self.currentRow === "passthrough" && self.passCursor === index
+                    onClicked: self.togglePass(modelData.pattern)
+                  }
+                }
+              }
+            }
+
+            SettingCard {
+              width: parent.width
+              title: win.t("card.emergency")
+              description: win.emergencyText()
+              hasCursor: win.currentRow === "emergency" || win.capturingShortcut
+              fontFamily: win.fontFamily
+              Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                radius: Style.space(3)
+                color: win.capturingShortcut ? Util.alpha(win.accent, 0.16) : win.chipBg
+                width: emergencyChord.implicitWidth + Style.space(16)
+                height: Style.space(28)
+                Text {
+                  id: emergencyChord
+                  anchors.centerIn: parent
+                  textFormat: Text.PlainText
+                  text: win.capturingShortcut ? win.t("editor.pressKeys") : win.settings.emergencyShortcut
+                  color: win.capturingShortcut ? win.accent : win.fg
+                  font.family: win.fontFamily
+                  font.pixelSize: Style.font.caption
+                  font.bold: true
+                }
+              }
+              Button {
+                objectName: "captureShortcut"
+                visible: !win.capturingShortcut
+                text: win.t("editor.capture")
+                bordered: true
+                fontFamily: win.fontFamily
+                onClicked: win.captureShortcut()
               }
             }
 
@@ -526,7 +667,8 @@ FloatingWindow {
         width: parent.width
         spacing: Style.space(10)
         Repeater {
-          model: win.editing
+          model: win.capturingShortcut ? [{ keys: "esc", hint: "hint.cancel" }]
+            : win.editing
             ? (editor.capturing ? [{ keys: "esc", hint: "hint.cancel" }]
                : [{ keys: "r", hint: "hint.record" }].concat(editor.draft.kind === "shortcut" ? [{ keys: "c", hint: "hint.capture" }] : [])
                  .concat([{ keys: "enter", hint: "hint.save" }, { keys: "esc", hint: "hint.cancel" }]))
@@ -537,7 +679,7 @@ FloatingWindow {
                        { keys: "enter", hint: win.armedDelete >= 0 ? "hint.confirmDelete" : "hint.edit" },
                        { keys: "del", hint: "hint.delete" }, { keys: "esc", hint: "hint.back" }]
                     : [{ keys: "↑/↓", hint: "hint.move" }, { keys: "enter", hint: "hint.open" }, { keys: "esc", hint: "hint.back" }])
-                : [{ keys: "↑/↓", hint: "hint.move" }, { keys: "←/→", hint: "hint.change" }, { keys: "esc", hint: "hint.back" }])
+                : win.generalHints())
             : [{ keys: "enter", hint: "hint.options" }].concat(win.tab === "gestures" ? [{ keys: "n", hint: "hint.new" }] : [])
                 .concat([{ keys: "←/→", hint: "hint.switchTab" }, { keys: "esc", hint: "hint.close" }])
           delegate: Row {

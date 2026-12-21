@@ -19,8 +19,9 @@ var RANGES = {
 }
 
 // Lo que la ventana de ajustes (y el menú del icono) puede cambiar con setSetting. `enabled`,
-// `devices` y el atajo tienen su propio camino en Service.qml.
-var EDITABLE = ["hudStyle", "hudScale", "hudFailMs", "moveThreshold", "segmentMin", "maxSegments", "diagonals"]
+// `devices` (--probe) y el atajo (se mira antes si está libre) tienen su propio camino en Service.qml.
+var EDITABLE = ["hudStyle", "hudScale", "hudFailMs", "moveThreshold", "segmentMin", "maxSegments", "diagonals",
+                "passthroughApps"]
 
 // Cuánto mueve cada −/+ de la ventana (sin campos de texto: decisión de la C, 2026-12-20).
 var STEPS = { moveThreshold: 2, segmentMin: 5, maxSegments: 1, hudFailMs: 100, hudScale: 10 }
@@ -101,6 +102,14 @@ function step(key, current, dir) {
   if (!r) return current
   var cur = inRange(key, current) ? current : defaults()[key]
   return Math.max(r[0], Math.min(r[1], cur + (dir < 0 ? -1 : 1) * STEPS[key]))
+}
+
+// Poner o quitar una app de passthroughApps (C5). `pattern` es la regex tal cual está en la lista
+// (o la que sale de la class de una ventana abierta): se compara exacta, no se interpreta.
+function toggledApps(list, pattern) {
+  var out = (list || []).filter(function(p) { return p !== pattern })
+  if (out.length === (list || []).length) out.push(pattern)
+  return out
 }
 
 function withEnabled(s, on) {

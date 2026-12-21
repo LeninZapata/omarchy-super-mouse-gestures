@@ -422,5 +422,37 @@ class TrailPoints(EngineOnFakeMouse):
         self.assertEqual([e["ev"] for e in self.events_until("click")], ["click"])
 
 
+class Probe(unittest.TestCase):
+    """`--probe` (C5: «Detectar» en la ventana): escucha sin tomar y dice qué ratón se movió. Sin
+    grab el ratón de pruebas mueve el cursor de verdad: por eso solo ±1 (jiggle), vuelve a su sitio."""
+
+    def probe(self, seconds, jiggle, close_early):
+        fake = FakeMouse()
+        try:
+            proc = subprocess.Popen([sys.executable, os.path.join(ROOT, "engine", "main.py"),
+                                     "--probe", str(seconds), "--include-test"],
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            time.sleep(0.3)
+            fake.jiggle(jiggle, step=0.004)
+            if close_early:
+                fake.close()
+                fake = None
+            out, err = proc.communicate(timeout=seconds + 5)
+        finally:
+            if fake:
+                fake.close()
+        return proc.returncode, out, err
+
+    def test_the_mouse_that_moves_is_picked(self):
+        code, out, err = self.probe(1.5, 0.8, close_early=False)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)["pick"]["name"], devices.TEST_NAME)
+
+    def test_a_mouse_unplugged_while_listening_still_gives_an_answer(self):
+        code, out, err = self.probe(2.0, 0.8, close_early=True)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)["pick"]["name"], devices.TEST_NAME)
+
+
 if __name__ == "__main__":
     unittest.main()

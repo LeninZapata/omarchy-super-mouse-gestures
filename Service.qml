@@ -90,8 +90,11 @@ Item {
     reconcile()
   }
 
-  function saveEnabled(on) {
-    settings = Settings.withEnabled(settings, on)
+  function saveEnabled(on) { writeSettings(Settings.withEnabled(settings, on)) }
+
+  // Todo cambio de settings.json pasa por aquí: se escribe entero y el motor se lleva a lo nuevo.
+  function writeSettings(next) {
+    settings = next
     settingsBroken = false
     settingsFile.setText(JSON.stringify(settings, null, 2) + "\n")
     reconcile()
@@ -142,6 +145,11 @@ Item {
   // Lleva el proceso al estado que piden los ajustes. Se llama tras cada cambio.
   function reconcile() {
     if (!settingsLoaded || shuttingDown) return
+    // Escuchando qué ratón se mueve (C5): el motor suelta el suyo, si no --probe no lo oiría.
+    if (probing) {
+      if (engineProc.running && !stopRequested) stopEngine()
+      return
+    }
     if (settings.enabled && settings.devices.length === 0) {
       notify("notify.noDevice", "")
       saveEnabled(false)
@@ -239,6 +247,12 @@ Item {
     syncEsc()
     log("exit " + code + (stopRequested ? " (requested)" : ""))
     if (shuttingDown) return
+    if (probing) {
+      restartPending = false
+      stopRequested = false
+      runProbe()
+      return
+    }
     if (restartPending) {
       restartPending = false
       stopRequested = false
@@ -261,10 +275,16 @@ Item {
   property var appliedShortcuts: []
   property string shortcutConflict: ""
 
-  function applyShortcut() { bindsProc.exec(["hyprctl", "binds", "-j"]) }
+  // Una sola consulta a la vez: si llega otra mientras corre, se repite al terminar.
+  property bool shortcutAgain: false
+  function applyShortcut() {
+    if (bindsProc.running) { shortcutAgain = true; return }
+    bindsProc.exec(["hyprctl", "binds", "-j"])
+  }
 
   Process {
     id: bindsProc
+    onExited: if (root.shortcutAgain) { root.shortcutAgain = false; root.applyShortcut() }
     stdout: StdioCollector {
       onStreamFinished: {
         var s = Shortcut.shortcutLua(root.settings.emergencyShortcut, root.appliedShortcuts, Shortcut.bindOwners(text))
@@ -315,10 +335,7 @@ Item {
   // cambia los argumentos del motor (umbrales, hudStyle por --points) lo relanza reconcile().
   function setSetting(key, value) {
     if (!settingsLoaded || Settings.EDITABLE.indexOf(key) < 0) return
-    settings = Settings.withValue(settings, key, value)
-    settingsBroken = false
-    settingsFile.setText(JSON.stringify(settings, null, 2) + "\n")
-    reconcile()
+    writeSettings(Settings.withValue(settings, key, value))
   }
 
   // Grabar (M7.T1.S3): el motor devuelve el siguiente gesto sin ejecutarlo (SIGUSR2). Sin motor
@@ -352,6 +369,114 @@ Item {
     var original = index >= 0 ? gesturesDoc.rules[index] : null
     var next = Rules.withRule(gesturesDoc, index, key, Rules.ruleFromDraft(original, draft))
     return saveGestures(next) ? "" : "stale"
+  }
+
+  // ------------------------------------------- elegir el ratón (M7.T1.S5, C5)
+  // `--probe` escucha SIN tomar todos los ratones unos segundos y dice cuál se movió más. Ese pasa
+  // a ser `devices` (uno solo; varios, a mano en settings.json). Mientras escucha el motor está
+  // parado: con su grab puesto, el ratón elegido no le llegaría a --probe.
+  readonly property int probeSeconds: 5
+  property bool probing: false
+  property string probeResult: ""         // "" · "picked" · "none" · "failed"
+  property bool probeIncludeTest: false   // solo las pruebas (IPC): el ratón falso también cuenta
+
+  function startProbe(includeTest) {
+    if (probing || !settingsLoaded) return false
+    probing = true
+    probeResult = ""
+    probeIncludeTest = includeTest === true
+    if (engineProc.running) stopEngine()
+    else runProbe()
+    return true
+  }
+
+  function runProbe() {
+    probeProc.exec(["python3", "-E", "-s", enginePath, "--probe", String(probeSeconds)]
+                   .concat(probeIncludeTest ? ["--include-test"] : []))
+  }
+
+  Process {
+    id: probeProc
+    stdout: StdioCollector { onStreamFinished: root.onProbeOutput(text) }
+  }
+
+  function onProbeOutput(text) {
+    var pick
+    try { pick = JSON.parse(text).pick } catch (e) { pick = undefined }
+    probing = false
+    if (pick && typeof pick.name === "string") {
+      probeResult = "picked"
+      var next = JSON.parse(JSON.stringify(settings))
+      next.devices = [{ name: pick.name, phys: typeof pick.phys === "string" ? pick.phys : "" }]
+      writeSettings(Settings.normalize(next))
+    } else {
+      probeResult = pick === undefined ? "failed" : "none"
+      reconcile()
+    }
+    log("probe " + probeResult)
+  }
+
+  // ------------------------------------ atajo de emergencia desde la ventana (C5)
+  // Antes de guardarlo se mira en `hyprctl binds` que no lo use otra cosa: si lo usa, se queda el
+  // anterior (si no, shortcutLua soltaría el viejo y no pondría el nuevo: sin freno de emergencia).
+  property string shortcutNote: ""        // "" · "taken" · "failed" · "noModifier" · "invalid"
+  property string shortcutNoteChord: ""
+  property string shortcutPending: ""
+
+  function setEmergencyShortcut(chord) {
+    var why = Shortcut.emergencyProblem(chord)
+    shortcutNote = why
+    shortcutNoteChord = Shortcut.normChord(chord) || ""
+    if (why) return why
+    if (!settingsLoaded || checkProc.running) return "busy"
+    shortcutPending = shortcutNoteChord
+    checkProc.exec(["hyprctl", "binds", "-j"])
+    return ""
+  }
+
+  Process {
+    id: checkProc
+    stdout: StdioCollector { onStreamFinished: root.onShortcutCheck(text) }
+  }
+
+  function onShortcutCheck(text) {
+    var c = shortcutPending
+    shortcutPending = ""
+    var owners = Shortcut.bindOwners(text)
+    if (!owners) { shortcutNote = "failed"; return }
+    if (owners[c] && owners[c].foreign > 0) { shortcutNote = "taken"; return }
+    shortcutNote = ""
+    if (c === Shortcut.normChord(settings.emergencyShortcut)) return
+    var next = JSON.parse(JSON.stringify(settings))
+    next.emergencyShortcut = c
+    writeSettings(Settings.normalize(next))
+    applyShortcut()
+  }
+
+  // --------------------------------------- clases de las ventanas abiertas (C4, C5)
+  // Para elegir la app de una regla o las apps excluidas sin escribir nada.
+  property var openClasses: []
+  function refreshClasses() { if (!classesProc.running) classesProc.running = true }
+
+  Process {
+    id: classesProc
+    command: ["hyprctl", "clients", "-j"]
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var seen = {}, out = []
+        try {
+          var list = JSON.parse(text)
+          for (var i = 0; i < list.length; i++) {
+            var c = list[i] && typeof list[i]["class"] === "string" ? list[i]["class"] : ""
+            if (!c || c.length > 120 || c.indexOf("org.quickshell") === 0 || seen[c]) continue
+            seen[c] = true
+            out.push(c)
+          }
+        } catch (e) {}
+        out.sort()
+        root.openClasses = out
+      }
+    }
   }
 
   // ------------------------------------------------- ventana de ajustes (M7)
@@ -401,6 +526,11 @@ Item {
         lastEvent: root.lastEvent,
         eventCount: root.eventCount,
         settingsOpen: root.settingsOpen,
+        probing: root.probing,
+        probeResult: root.probeResult,
+        emergencyShortcut: root.settings.emergencyShortcut,
+        shortcutNote: root.shortcutNote,
+        passthroughApps: root.settings.passthroughApps,
         language: Commons.I18n.language,
         name: strings.t("plugin.name")
       })
@@ -417,6 +547,11 @@ Item {
     }
 
     function openSettings(): string { root.openSettings(); return "ok" }
+
+    // Elegir el ratón (C5). "test" = cuenta también el ratón falso de las pruebas.
+    function probe(mode: string): string { return root.startProbe(mode === "test") ? "ok" : "busy" }
+    // Atajo de emergencia (C5): "" = se está comprobando; si no, por qué no vale.
+    function setShortcut(chord: string): string { var why = root.setEmergencyShortcut(chord); return why || "ok" }
     function closeSettings(): string { root.closeSettings(); return "ok" }
 
     function toggle(): string {

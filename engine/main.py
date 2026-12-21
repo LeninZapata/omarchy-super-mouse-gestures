@@ -47,13 +47,18 @@ def cmd_probe(seconds: float, include_test: bool) -> int:
             continue
     counts = {fd: 0 for fd in fds}
     end = time.monotonic() + seconds
+    live = set(fds)
     try:
-        while (left := end - time.monotonic()) > 0:
-            ready, _, _ = select.select(list(fds), [], [], left)
+        while live and (left := end - time.monotonic()) > 0:
+            ready, _, _ = select.select(list(live), [], [], left)
             for fd in ready:
                 try:
                     data = os.read(fd, devices.EVENT_SIZE * 64)
                 except BlockingIOError:
+                    continue
+                except OSError:
+                    # Se desconectó mientras escuchaba: cuenta lo que llevaba y deja de leerlo.
+                    live.discard(fd)
                     continue
                 counts[fd] += sum(1 for t, c, _ in devices.unpack_events(data)
                                   if t == devices.EV_REL and c in (devices.REL_X, devices.REL_Y))

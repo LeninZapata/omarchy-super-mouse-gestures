@@ -32,6 +32,17 @@ function normChord(s) {
   return mods.concat([key]).join(" + ")
 }
 
+// Atajo de emergencia elegido en la ventana (C5): "" si vale; si no, por qué. Sin Super, Ctrl ni
+// Alt no vale: «G» o «SHIFT + G» a secas se comerían esa letra al escribir en cualquier sitio.
+function emergencyProblem(chord) {
+  var c = normChord(chord)
+  if (!c) return "invalid"
+  var parts = c.split(" + ")
+  if (parts.length < 2 || MOD_ORDER.indexOf(parts[parts.length - 1]) >= 0) return "invalid"
+  for (var i = 0; i < parts.length - 1; i++) if (parts[i] !== "SHIFT") return ""
+  return "noModifier"
+}
+
 function luaStr(s) {
   var eq = ""
   while (String(s).indexOf("]" + eq + "]") !== -1) eq += "="

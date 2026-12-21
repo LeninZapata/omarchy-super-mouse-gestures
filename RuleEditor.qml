@@ -1,6 +1,4 @@
 import QtQuick
-import Quickshell
-import Quickshell.Io
 import qs.Commons
 import qs.Ui
 import "Rules.js" as Rules
@@ -21,7 +19,7 @@ Item {
   property bool capturing: false          // esperando que se pulse el atajo
   property string recordNote: ""          // "" · "engineOff" · "invalid"
   property string saveError: ""           // lo que contestó saveRule la última vez
-  property var openClasses: []
+  readonly property var openClasses: service ? service.openClasses : []
 
   signal closed()
 
@@ -40,7 +38,7 @@ Item {
     capturing = false
     recordNote = ""
     saveError = ""
-    classesProc.running = true
+    if (service) service.refreshClasses()
     forceActiveFocus()
   }
 
@@ -122,28 +120,6 @@ Item {
     }
   }
 
-  // Clases de las ventanas abiertas, para elegir la app sin escribir.
-  Process {
-    id: classesProc
-    command: ["hyprctl", "clients", "-j"]
-    stdout: StdioCollector {
-      onStreamFinished: {
-        var seen = {}, out = []
-        try {
-          var list = JSON.parse(text)
-          for (var i = 0; i < list.length; i++) {
-            var c = list[i] && typeof list[i]["class"] === "string" ? list[i]["class"] : ""
-            if (!c || c.length > 120 || c.indexOf("org.quickshell") === 0 || seen[c]) continue
-            seen[c] = true
-            out.push(c)
-          }
-        } catch (e) {}
-        out.sort()
-        ed.openClasses = out
-      }
-    }
-  }
-
   // App de la regla que no está abierta ahora: se enseña igual, elegida.
   readonly property var appChoices: {
     var list = [{ app: null, label: t("rules.global") }]
@@ -155,30 +131,6 @@ Item {
     }
     if (draft.app !== null && !have) list.push({ app: draft.app, label: Rules.appLabel(draft.app) })
     return list
-  }
-
-  component Chip: Rectangle {
-    id: chip
-    property string text: ""
-    property bool selected: false
-    signal clicked()
-    radius: Style.space(3)
-    color: selected ? Util.alpha(ed.win.accent, 0.18) : (chipMouse.containsMouse ? ed.win.chipBg : "transparent")
-    border.width: Style.normalBorderWidth
-    border.color: selected ? ed.win.accent : ed.win.lineColor
-    width: chipText.implicitWidth + Style.space(18)
-    height: Style.space(28)
-    Text {
-      id: chipText
-      anchors.centerIn: parent
-      textFormat: Text.PlainText
-      text: chip.text
-      color: chip.selected ? ed.win.accent : ed.win.fg
-      font.family: ed.win.fontFamily
-      font.pixelSize: Style.font.caption
-      font.bold: chip.selected
-    }
-    MouseArea { id: chipMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: chip.clicked() }
   }
 
   Flickable {
@@ -238,6 +190,7 @@ Item {
             model: ed.appChoices
             Chip {
               required property var modelData
+              win: ed.win
               text: modelData.label
               selected: modelData.app === ed.draft.app
               onClicked: ed.setDraft("app", modelData.app)
@@ -279,6 +232,7 @@ Item {
               model: Rules.BUILTINS
               Chip {
                 required property string modelData
+                win: ed.win
                 text: ed.t("action." + modelData)
                 selected: ed.draft.value === modelData
                 onClicked: ed.setDraft("value", modelData)

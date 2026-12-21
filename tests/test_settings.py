@@ -9,7 +9,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = r"""
 const fs = require('fs'), a = require('assert');
 const S = new Function(fs.readFileSync(process.argv[1], 'utf8').replace('.pragma library', '') +
-  ';return {normalize, withValue, engineArgs, showsKeys, showsTrail, step, EDITABLE, RANGES}')();
+  ';return {normalize, withValue, engineArgs, showsKeys, showsTrail, step, toggledApps, EDITABLE, RANGES}')();
 let s = S.normalize({enabled: true, devices: [{name: 'x'}], passthroughApps: ['^a$', 5, '']});
 a.equal(s.hudScale, 100);
 a.deepEqual(s.passthroughApps, ['^a$']);
@@ -29,7 +29,11 @@ a.equal(S.step('moveThreshold', 60, 1), 60, 'stays at the top');
 a.equal(S.step('moveThreshold', 4, -1), 4, 'stays at the bottom');
 a.equal(S.step('hudFailMs', 'x', 1), 800, 'a bad value starts from the default');
 a.equal(S.step('maxSegments', 6, -1), 5);
-for (const k of S.EDITABLE) a.ok(k === 'hudStyle' || k === 'diagonals' || S.RANGES[k], k + ' has a range');
+for (const k of S.EDITABLE) a.ok(['hudStyle', 'diagonals', 'passthroughApps'].includes(k) || S.RANGES[k], k + ' has a range');
+a.deepEqual(S.toggledApps(['^a$'], '^steam$'), ['^a$', '^steam$'], 'add');
+a.deepEqual(S.toggledApps(['^a$', '^steam$'], '^a$'), ['^steam$'], 'remove');
+a.deepEqual(S.toggledApps(undefined, '^a$'), ['^a$']);
+a.deepEqual(S.withValue(s, 'passthroughApps', S.toggledApps(s.passthroughApps, '^b\\.c$')).passthroughApps, ['^a$', '^b\\.c$']);
 a.ok(S.showsKeys('both') && !S.showsKeys('trail') && S.showsTrail('both') && !S.showsTrail('none'));
 """
 
