@@ -106,7 +106,8 @@ def parse_rule(raw, index: int):
         if not isinstance(app, str):
             raise ValueError(f"rule {index}: app must be a regex string or null")
         try:
-            app = re.compile(app)
+            # D1: sin distinguir mayúsculas (una app trae a veces dos .desktop: google-chrome y Google-chrome).
+            app = re.compile(app, re.IGNORECASE)
         except re.error as e:
             raise ValueError(f"rule {index}: bad app regex: {e}") from None
     action = raw.get("action")
@@ -168,7 +169,7 @@ def compile_passthrough(patterns) -> tuple:
         try:
             if not isinstance(p, str) or not p:
                 raise re.error("not a non-empty string")
-            compiled.append(re.compile(p))
+            compiled.append(re.compile(p, re.IGNORECASE))   # D1, como la app de las reglas
         except re.error as e:
             errors.append(f"passthroughApps {i}: bad regex {p!r}: {e}")
     return compiled, errors

@@ -68,6 +68,10 @@ function view(rule, index) {
 
 // Las reglas en grupos para la lista: primero las globales, luego cada app en el orden en que
 // aparece en el archivo (dentro de una app gana la primera, así que el orden se respeta).
+// Clave de una app para comparar (D1): el motor la casa sin distinguir mayúsculas, así que aquí
+// `^Google-chrome$` y `^google-chrome$` son la misma app.
+function appKey(app) { return typeof app === "string" ? app.toLowerCase() : null }
+
 function groups(doc) {
   var out = [], byApp = {}
   var global = { app: null, appLabel: "", items: [] }
@@ -76,8 +80,9 @@ function groups(doc) {
   for (var i = 0; i < rules.length; i++) {
     var v = view(rules[i], i)
     if (v.app === null) { global.items.push(v); continue }
-    if (!byApp[v.app]) { byApp[v.app] = { app: v.app, appLabel: v.appLabel, items: [] }; out.push(byApp[v.app]) }
-    byApp[v.app].items.push(v)
+    var k = appKey(v.app)
+    if (!byApp[k]) { byApp[k] = { app: v.app, appLabel: v.appLabel, items: [] }; out.push(byApp[k]) }
+    byApp[k].items.push(v)
   }
   return global.items.length > 0 ? out : out.slice(1)
 }
@@ -154,7 +159,7 @@ function conflict(doc, sequence, app, exceptIndex) {
   for (var i = 0; i < rules.length; i++) {
     if (i === exceptIndex || !rules[i] || typeof rules[i] !== "object") continue
     var a = typeof rules[i].app === "string" ? rules[i].app : null
-    if (rules[i].sequence === sequence && a === app) return i
+    if (rules[i].sequence === sequence && appKey(a) === appKey(app)) return i
   }
   return -1
 }

@@ -80,6 +80,13 @@ class ChooseTest(unittest.TestCase):
         self.assertFalse(rules.passes_through(compiled, "google-chrome"))
         self.assertFalse(rules.passes_through(compiled, ""))
 
+    def test_app_ignores_case(self):
+        # D1: una app con dos .desktop (google-chrome / Google-chrome) es la misma.
+        rs, _ = rules.parse_file({"rules": [{"sequence": "U", "app": "^google-chrome$", "action": {"shortcut": "CTRL + T"}}]})
+        self.assertIs(rules.choose(rs, "U", "Google-chrome"), rs[0])
+        compiled, _ = rules.compile_passthrough(["^Steam$"])
+        self.assertTrue(rules.passes_through(compiled, "steam"))
+
     def test_unknown_placeholder_is_kept(self):
         rs, _ = rules.parse_file({"rules": [{"sequence": "D", "action": {"argv": ["echo", "{nope}", "{class}"]}}]})
         self.assertEqual(rs[0].command({"class": "x"}), ["echo", "{nope}", "x"])

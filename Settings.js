@@ -105,9 +105,11 @@ function step(key, current, dir) {
 }
 
 // Poner o quitar una app de passthroughApps (C5). `pattern` es la regex tal cual está en la lista
-// (o la que sale de la class de una ventana abierta): se compara exacta, no se interpreta.
+// (o la que sale de la class de una ventana abierta): se compara como texto, sin mayúsculas (D1:
+// el motor tampoco las distingue), nunca se interpreta.
 function toggledApps(list, pattern) {
-  var out = (list || []).filter(function(p) { return p !== pattern })
+  var key = String(pattern).toLowerCase()
+  var out = (list || []).filter(function(p) { return String(p).toLowerCase() !== key })
   if (out.length === (list || []).length) out.push(pattern)
   return out
 }

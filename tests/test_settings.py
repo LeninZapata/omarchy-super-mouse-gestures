@@ -33,6 +33,7 @@ for (const k of S.EDITABLE) a.ok(['hudStyle', 'diagonals', 'passthroughApps'].in
 a.deepEqual(S.toggledApps(['^a$'], '^steam$'), ['^a$', '^steam$'], 'add');
 a.deepEqual(S.toggledApps(['^a$', '^steam$'], '^a$'), ['^steam$'], 'remove');
 a.deepEqual(S.toggledApps(undefined, '^a$'), ['^a$']);
+a.deepEqual(S.toggledApps(['^Steam$', '^a$'], '^steam$'), ['^a$'], 'case does not matter (D1)');
 a.deepEqual(S.withValue(s, 'passthroughApps', S.toggledApps(s.passthroughApps, '^b\\.c$')).passthroughApps, ['^a$', '^b\\.c$']);
 a.ok(S.showsKeys('both') && !S.showsKeys('trail') && S.showsTrail('both') && !S.showsTrail('none'));
 """

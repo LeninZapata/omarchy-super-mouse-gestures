@@ -11,7 +11,7 @@ SCRIPT = r"""
 const fs = require('fs'), a = require('assert');
 const R = new Function(fs.readFileSync(process.argv[1], 'utf8').replace('.pragma library', '') +
   ';return {parse, serialize, arrows, appLabel, groups, flat, withEnabled, withoutRule, fingerprint,' +
-  'BUILTINS, appPattern, isSequence, chord, draftOf, conflict, check, ruleFromDraft, withRule}')();
+  'BUILTINS, appPattern, appKey, isSequence, chord, draftOf, conflict, check, ruleFromDraft, withRule}')();
 
 const text = JSON.stringify({
   version: 1, extra: {keep: true},
@@ -93,6 +93,14 @@ a.equal(R.withRule(p.doc, -1, '', fresh).rules.length, 6);
 a.equal(R.withRule(p.doc, 1, k1, changed).rules[1].action.shortcut, 'CTRL + T');
 a.equal(R.withRule(p.doc, 1, 'stale', changed), null);
 console.log(JSON.stringify(R.BUILTINS));
+
+// D1: la app no distingue mayúsculas: mismo grupo y duplicado.
+const docCase = {rules: [{sequence: 'U', app: '^google-chrome$', action: {shortcut: 'CTRL + T'}},
+                         {sequence: 'D', app: '^Google-chrome$', action: {shortcut: 'F5'}}]};
+a.equal(R.groups(docCase).length, 1, 'one group for both spellings');
+a.equal(R.conflict(docCase, 'U', '^Google-chrome$', -1), 0);
+a.equal(R.check(docCase, {sequence: 'D', app: '^GOOGLE-CHROME$', kind: 'builtin', value: 'workspace.next'}, -1), 'duplicate');
+a.equal(R.appKey(null), null);
 """
 
 

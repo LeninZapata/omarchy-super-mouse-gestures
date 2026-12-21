@@ -77,11 +77,12 @@ FloatingWindow {
     var open = service ? service.openClasses : []
     for (var i = 0; i < open.length; i++) {
       var p = Rules.appPattern(open[i])
-      have[p] = true
+      if (have[p.toLowerCase()]) continue
+      have[p.toLowerCase()] = true
       list.push({ pattern: p, label: open[i] })
     }
     var cur = settings.passthroughApps || []
-    for (var j = 0; j < cur.length; j++) if (!have[cur[j]]) list.push({ pattern: cur[j], label: Rules.appLabel(cur[j]) })
+    for (var j = 0; j < cur.length; j++) if (!have[cur[j].toLowerCase()]) list.push({ pattern: cur[j], label: Rules.appLabel(cur[j]) })
     return list
   }
   property int passCursor: 0
@@ -528,7 +529,7 @@ FloatingWindow {
                     objectName: "pass-" + modelData.label
                     win: self
                     text: modelData.label
-                    selected: (self.settings.passthroughApps || []).indexOf(modelData.pattern) >= 0
+                    selected: (self.settings.passthroughApps || []).some(function(p) { return p.toLowerCase() === modelData.pattern.toLowerCase() })
                     hasCursor: self.currentRow === "passthrough" && self.passCursor === index
                     onClicked: self.togglePass(modelData.pattern)
                   }

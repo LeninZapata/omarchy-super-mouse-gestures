@@ -123,10 +123,13 @@ Item {
   // App de la regla que no está abierta ahora: se enseña igual, elegida.
   readonly property var appChoices: {
     var list = [{ app: null, label: t("rules.global") }]
-    var have = false
+    var have = false, seen = {}
     for (var i = 0; i < openClasses.length; i++) {
       var p = Rules.appPattern(openClasses[i])
-      if (p === draft.app) have = true
+      if (seen[Rules.appKey(p)]) continue
+      seen[Rules.appKey(p)] = true
+      // La app de la regla con otra mayúscula es la misma (D1): se enseña la de la regla, elegida.
+      if (Rules.appKey(p) === Rules.appKey(draft.app)) { have = true; p = draft.app }
       list.push({ app: p, label: openClasses[i] })
     }
     if (draft.app !== null && !have) list.push({ app: draft.app, label: Rules.appLabel(draft.app) })
