@@ -9,7 +9,8 @@
 - [update] New gesture, Record, Capture and Save use the theme accent so they are easy to find
 - [update] Keys while drawing are 120% by default (was 100%)
 - [update] A fresh gestures.json has only the three ready-made gestures (minimize, previous and next workspace)
-- [new] README and MIT license
+- [fix] Rules for an app stopped working after a window had been minimized: Hyprland lists minimized windows without a workspace id, and the whole window lookup failed (the action then went to the focused window)
+- [new] README with demos, MIT license and the marketplace preview
 
 ## 0.5.0 - 2026-12-20 23:50
 ---

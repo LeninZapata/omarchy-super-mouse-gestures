@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/hero.jpg" alt="Three shots of the same notes window: as it is, with the right button held and a down stroke drawn over it (the key ↓ Minimize next to where it started), and gone after letting go" width="900"></p>
+
 # Super Mouse Gestures
 
 Hold the right mouse button, draw a gesture anywhere on the desktop and let go: the action you gave
@@ -19,17 +21,27 @@ button is left alone, and an emergency shortcut that turns everything off.
 **Draw a gesture, run an action.** Hold the right button and draw down over a window: a key for
 each stroke shows where you started, and the window is minimized when you let go.
 
+![A down stroke over a notes window shows the key ↓ Minimize and the window is minimized; then a plain right click over Chrome opens its usual menu](docs/demo/gesture.gif)
+
 **The app under the pointer wins.** The same gesture can do something else in one app: down
 reloads the page in Chrome and still minimizes everywhere else.
+
+![Down over Chrome shows ↓ Reload and the page counter starts again from zero; down over the notes window minimizes it](docs/demo/per-app.gif)
 
 **Record a gesture by drawing it.** In the settings window press **New gesture**, then **Record**,
 and draw it anywhere. Pick the app (or Global), a system action or a keyboard shortcut you press
 once, and save.
 
+![New gesture, Record, a down-then-right stroke drawn; Google Chrome picked as the app, Keyboard shortcut, Capture and Ctrl+W, the description Close tab, and the rule saved under Google Chrome](docs/demo/record.gif)
+
 **See what you draw.** Show the keys, the trail of the pointer, or both. When a gesture matches
 nothing, it turns red and nothing runs.
 
+![Keys and trail while drawing down; an up-right diagonal goes to the next workspace; an up-then-right stroke with no rule turns red](docs/demo/show.gif)
+
 ## What it does
+
+<p align="center"><img src="docs/screenshots/settings.png" alt="The settings window, Gestures tab: global rules (minimize, previous and next workspace, ↗ next workspace) and two Google Chrome rules (↓ Reload with F5, ↓→ Close tab with Ctrl+W), each with On/Off, Edit and Delete" width="640"></p>
 
 - **Gestures are directions.** Up, down, left and right, and the four diagonals ↗ ↖ ↘ ↙ (they can
   be turned off). A gesture is up to six strokes: down, down then right, up then ↗. A short stroke
