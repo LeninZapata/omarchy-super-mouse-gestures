@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/hero.jpg" alt="Three shots of the same notes window: as it is, with the right button held and a down stroke drawn over it (the key ↓ Minimize next to where it started), and gone after letting go" width="900"></p>
+<p align="center"><img src="docs/hero.jpg" alt="Three shots with the right button held: a down stroke over Chrome shows ↓ Reload, a down-then-right stroke over Chrome shows ↓ → Close tab, and the same down stroke over a notes window shows ↓ Minimize" width="900"></p>
 
 # Super Mouse Gestures
 
