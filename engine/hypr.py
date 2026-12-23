@@ -33,6 +33,14 @@ def _contains(client: dict, x: int, y: int) -> bool:
     return cx <= x < cx + w and cy <= y < cy + h
 
 
+def _ws_key(ws: dict):
+    """Clave de un workspace. Hyprland 0.57 no da `id` a los especiales (`special:minimized`,
+    donde van las ventanas minimizadas): con `["id"]` la consulta entera fallaba tras minimizar
+    algo y el gesto perdía la app y la ventana (la acción caía en la ventana con foco)."""
+    ws = ws or {}
+    return ws["id"] if ws.get("id") is not None else ws.get("name") or None
+
+
 def window_at(x: int, y: int, clients: list, monitors: list):
     """La ventana visible bajo el punto. Hyprland no da el orden de apilado, así que se
     aproxima: workspace especial abierto > pantalla completa > flotante/fijada > mosaico, y a
@@ -40,13 +48,13 @@ def window_at(x: int, y: int, clients: list, monitors: list):
     visible = set()
     special = set()
     for m in monitors:
-        visible.add(m["activeWorkspace"]["id"])
-        if m.get("specialWorkspace", {}).get("id"):
-            special.add(m["specialWorkspace"]["id"])
+        visible.add(_ws_key(m.get("activeWorkspace")))
+        if _ws_key(m.get("specialWorkspace")):
+            special.add(_ws_key(m["specialWorkspace"]))
     best, best_key = None, None
     for c in clients:
-        ws = c["workspace"]["id"]
-        if not c.get("mapped") or c.get("hidden") or (ws not in visible and ws not in special):
+        ws = _ws_key(c.get("workspace"))
+        if ws is None or not c.get("mapped") or c.get("hidden") or (ws not in visible and ws not in special):
             continue
         if not _contains(c, x, y):
             continue
@@ -77,7 +85,7 @@ def context_at_cursor() -> dict:
         "x": pos["x"], "y": pos["y"],
         "address": win["address"] if win else "",
         "class": win["class"] if win else "",
-        "workspace": str(win["workspace"]["id"]) if win else "",
+        "workspace": str(_ws_key(win.get("workspace")) or "") if win else "",
     }
 
 
