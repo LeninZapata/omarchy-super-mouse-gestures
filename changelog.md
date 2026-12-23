@@ -5,6 +5,11 @@
 ## 0.5.1 - 2026-12-21 13:39
 ---
 - [fix] The right click could stop reaching apps after the gestures came back from a pause (for example when Super Keyboard Lock unlocks on the press of the fifth click). The mouse was taken while a button was still held, so the desktop never saw that button released. The gestures now wait until every mouse button is up before taking the mouse
+- [update] The settings window has an Advanced tab with Edit JSON and the engine log; the bar menu keeps only on/off, what to show, the key size and Settings
+- [update] New gesture, Record, Capture and Save use the theme accent so they are easy to find
+- [update] Keys while drawing are 120% by default (was 100%)
+- [update] A fresh gestures.json has only the three ready-made gestures (minimize, previous and next workspace)
+- [new] README and MIT license
 
 ## 0.5.0 - 2026-12-20 23:50
 ---

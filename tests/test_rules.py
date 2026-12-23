@@ -14,11 +14,15 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 import rules  # noqa: E402
 
 GHOSTTY = "com.mitchellh.ghostty"
+# Las de fábrica + una regla de app (la de fábrica no trae ninguna: nada de pruebas en lo publicado).
+SAMPLE = {"version": 1, "rules": rules.DEFAULT_FILE["rules"] + [
+    {"sequence": "D", "app": "^com\\.mitchellh\\.ghostty$", "label": "Test: Ghostty rule",
+     "action": {"argv": ["notify-send", "Super Mouse Gestures", "Ghostty rule: {class}"]}}]}
 
 
 class ChooseTest(unittest.TestCase):
     def setUp(self):
-        self.rules, self.errors = rules.parse_file(rules.DEFAULT_FILE)
+        self.rules, self.errors = rules.parse_file(SAMPLE)
 
     def test_defaults_are_valid(self):
         self.assertEqual(self.errors, [])
@@ -145,7 +149,7 @@ class RuleSetTest(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o600)
         self.assertEqual(stat.S_IMODE(os.stat(os.path.dirname(self.path)).st_mode), 0o700)
         self.assertEqual(self.rs.maybe_reload(), [])
-        self.assertEqual(len(self.rs.rules), 4)
+        self.assertEqual(len(self.rs.rules), len(rules.DEFAULT_FILE["rules"]))
 
     def test_existing_file_is_not_overwritten(self):
         os.makedirs(os.path.dirname(self.path))
@@ -172,7 +176,7 @@ class RuleSetTest(unittest.TestCase):
         self.write("{ not json")
         errors = self.rs.maybe_reload()
         self.assertEqual(len(errors), 1)
-        self.assertEqual(len(self.rs.rules), 4)
+        self.assertEqual(len(self.rs.rules), len(rules.DEFAULT_FILE["rules"]))
 
 
 if __name__ == "__main__":

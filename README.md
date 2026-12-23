@@ -1,0 +1,238 @@
+# Super Mouse Gestures
+
+Hold the right mouse button, draw a gesture anywhere on the desktop and let go: the action you gave
+that gesture runs. A gesture can belong to one app (Chrome, your terminal) or work everywhere, and
+the app under the pointer wins. A plain right click, without moving, still opens the app's menu.
+
+**Status: v0.5.1.** Gestures in four directions and four diagonals, global and per-app rules,
+system actions or keyboard shortcuts sent to the window under the pointer, a settings window to
+record gestures by drawing them, keys or a trail on screen while you draw, apps where the right
+button is left alone, and an emergency shortcut that turns everything off.
+
+> **It takes your mouse.** While gestures are on, the plugin reads the mouse you chose and passes
+> its clicks and movement on through a virtual mouse. If anything goes wrong, the emergency
+> shortcut (Super + Ctrl + Alt + G) or the bar icon turns gestures off and the mouse works as
+> usual. If the plugin stops, the system gives the mouse back by itself.
+
+## See it
+
+**Draw a gesture, run an action.** Hold the right button and draw down over a window: a key for
+each stroke shows where you started, and the window is minimized when you let go.
+
+**The app under the pointer wins.** The same gesture can do something else in one app: down
+reloads the page in Chrome and still minimizes everywhere else.
+
+**Record a gesture by drawing it.** In the settings window press **New gesture**, then **Record**,
+and draw it anywhere. Pick the app (or Global), a system action or a keyboard shortcut you press
+once, and save.
+
+**See what you draw.** Show the keys, the trail of the pointer, or both. When a gesture matches
+nothing, it turns red and nothing runs.
+
+## What it does
+
+- **Gestures are directions.** Up, down, left and right, and the four diagonals ↗ ↖ ↘ ↙ (they can
+  be turned off). A gesture is up to six strokes: down, down then right, up then ↗. A short stroke
+  and a long one are the same stroke.
+- **A right click is still a right click.** If the mouse barely moves, the app gets exactly one
+  right click when you let go. If you drew a gesture, the app gets no click at all.
+- **Global and per-app rules.** A rule can work everywhere or only over one app, picked from the
+  apps you have installed (it does not need to be open). The app under the pointer when you press
+  the button wins over a global rule with the same gesture.
+- **Two kinds of action.**
+  - **System actions:** minimize the window, previous workspace, next workspace.
+  - **Keyboard shortcuts:** keys sent to the window under the pointer (Ctrl+W, F5, Ctrl+Shift+Tab…),
+    recorded by pressing them once. This is how browser gestures are rebuilt: back, reload, close
+    the tab.
+- **A settings window.** Every rule grouped by app, each with a switch and a two-step delete; a
+  description for each rule (optional); the mouse to use, found by moving it; and every setting
+  below with − and + buttons. It works with the keyboard too.
+- **Apps without gestures.** Over the apps you pick (games, apps that drag with the right button)
+  the right button goes through untouched.
+- **Only the mouse you chose.** Gestures never start until you pick a mouse with **Detect**, and
+  only that mouse is read. If it is unplugged, gestures wait and come back when it returns.
+- **An emergency shortcut.** Super + Ctrl + Alt + G turns gestures off at once; you can record
+  another one. It only turns them off: turning them on is from the bar icon.
+- **Works with [Super Keyboard Lock](https://github.com/LeninZapata/omarchy-super-keyboard-lock).**
+  While that plugin has a keyboard or mouse locked, gestures pause, so a gesture cannot send keys
+  then. They come back by themselves when everything is unlocked; your on/off setting is never
+  changed.
+- **A bar icon.** Left click turns gestures on and off; right click opens a small menu: on/off,
+  what to show while drawing, the size of the keys, and the settings window. The icon dims when
+  gestures are off or paused.
+- English and Spanish, following Omarchy's language.
+
+## What it touches
+
+- **Your mouse, exclusively.** While gestures are on, the chosen mouse is grabbed (`EVIOCGRAB`) so
+  the right button can be held back until the plugin knows whether you drew a gesture. Everything
+  else (movement, the other buttons, the wheel, plain right clicks) goes back out at once through a
+  virtual mouse named `super-mouse-gestures-virtual-mouse`. It waits until no button is held
+  before taking the mouse.
+- **`/dev/input` and `/dev/uinput`.** Reading the mouse and creating the virtual one need the
+  `input` group; see [Requirements](#requirements). The plugin reads only mouse events from the
+  mouse you chose; it never reads a keyboard.
+- **Hyprland.** Asks Hyprland's socket for the pointer position and the windows on screen (to
+  know the app under the pointer). Sends keyboard shortcuts to that window with `hyprctl eval`,
+  and registers the emergency shortcut the same way, only if no other binding uses it. Your
+  `bindings.lua` is never touched.
+- **Commands it runs:** `omarchy-hyprland-window-minimize` and `hyprctl dispatch` for the system
+  actions; nothing through a shell.
+- **Installed apps:** reads the `.desktop` files of your applications folders to list them in the
+  settings window.
+- **No root, no network.** Files it writes are listed under [Data](#data).
+
+## Install
+
+```bash
+omarchy plugin add https://github.com/LeninZapata/omarchy-super-mouse-gestures.git --enable
+```
+
+The gesture icon appears on the right of the bar. Right click it, open **Settings**, go to
+**General**, press **Detect** and move the mouse you want to use. Then turn gestures on with a
+left click on the icon. Three gestures come ready: down minimizes the window, left and right
+change workspace.
+
+### Uninstall
+
+Turn gestures off first (left click on the icon), then:
+
+```bash
+omarchy plugin remove leninzapata.super-mouse-gestures
+```
+
+Your settings and gestures are kept, so a reinstall picks them up. To erase them:
+
+```bash
+rm -rf ~/.config/omarchy/super-mouse-gestures ~/.local/state/omarchy/super-mouse-gestures
+```
+
+### Requirements
+
+- Omarchy with Hyprland's Lua config (tested on Omarchy 4.6 with Hyprland 0.57) and `python3`
+  (standard library only).
+- **Your user in the `input` group, and `/dev/uinput` writable by that group.** Omarchy no longer
+  adds users to `input` by default, because membership lets any program you run read and send
+  input. Check with `id -nG` and `ls -l /dev/uinput`. The `ydotool` package ships the rule for
+  `/dev/uinput`; then:
+
+  ```bash
+  sudo pacman -S ydotool
+  sudo gpasswd -a "$USER" input   # log out and back in
+  ```
+
+  Without that access, **Detect** finds no mouse and gestures cannot start; the mouse keeps
+  working as usual.
+
+## Settings
+
+Everything is set in the settings window (right click on the icon → **Settings**).
+
+| Setting | Default | |
+|---|---|---|
+| Mouse gestures | Off | turned on from the bar icon |
+| Which mouse | none | **Detect**, then move it |
+| Apps without gestures | none | picked from the apps open now |
+| Emergency shortcut | Super + Ctrl + Alt + G | record another one |
+| Show while drawing | Keys | Nothing, Keys, Trail or Both |
+| Key size | 120 % | 50–200 % |
+| Red when nothing matches | 700 ms | 200–3000 ms |
+| Diagonals ↗ ↖ ↘ ↙ | On | |
+| Minimum movement | 12 | 4–60; below it, it is a click |
+| Stroke length | 40 | 10–200; how far a new direction must go to count |
+| Strokes at most | 6 | 1–10 |
+
+### Gestures by hand
+
+The rules live in `gestures.json`; the **Advanced** tab opens it in your editor. The settings
+window writes the same file and keeps anything it does not know. A rule can also run your own
+command (`argv`, no shell; `{address}`, `{class}` and `{workspace}` are filled in), which is only
+edited by hand:
+
+```json
+{
+  "version": 1,
+  "rules": [
+    { "sequence": "D", "app": null, "action": { "builtin": "window.minimize" } },
+    { "sequence": "D", "app": "^google-chrome$", "label": "Reload", "action": { "shortcut": "F5" } },
+    { "sequence": "UR", "app": null, "action": { "argv": ["notify-send", "Gesture", "{class}"] } }
+  ]
+}
+```
+
+`sequence` uses `U` `D` `L` `R` and `9` ↗ `7` ↖ `3` ↘ `1` ↙ (as on a number pad). `app` is a
+pattern matched against the window class, without case; `null` means every app. `"enabled": false`
+turns a rule off without deleting it. A broken rule is skipped and the others keep working.
+
+## Data
+
+| Path | What |
+|---|---|
+| **`~/.config/omarchy/super-mouse-gestures/gestures.json`** | your gestures |
+| `~/.config/omarchy/super-mouse-gestures/settings.json` | the settings above |
+| `~/.local/state/omarchy/super-mouse-gestures/engine.log` | what the engine wrote since it last started (Advanced tab → Open log) |
+
+Both folders are owner-only (`700`, files `600`). Nothing you click or draw is saved.
+
+## Known limits
+
+- **One mouse.** Gestures work on the mouse you chose; another mouse works as usual, without them.
+- The right button reaches the app when you let go, not when you press it: an app that needs the
+  right button held (dragging, games) belongs in **Apps without gestures**.
+- The app is the one under the pointer when you press the button, by its window class.
+- Keyboard shortcuts go to the window under the pointer; an app that ignores sent keys will not
+  react to them.
+- Programs that read `/dev/input` directly see the real mouse go quiet and the virtual one instead.
+
+## Scripting
+
+```bash
+omarchy-shell leninzapata.super-mouse-gestures state                # JSON: on, mouse, engine, …
+omarchy-shell leninzapata.super-mouse-gestures toggle               # on ↔ off
+omarchy-shell leninzapata.super-mouse-gestures setEnabled false
+omarchy-shell leninzapata.super-mouse-gestures rules                # the rules, as the window shows them
+omarchy-shell leninzapata.super-mouse-gestures ruleEnabled 2 false  # turn one rule off
+omarchy-shell leninzapata.super-mouse-gestures openSettings
+omarchy-shell leninzapata.super-mouse-gestures pause my-script      # pause until resume my-script
+omarchy-shell leninzapata.super-mouse-gestures resume my-script
+```
+
+`pause` and `resume` take an owner name (`a-z`, `0-9`, `.`, `_`, `-`): gestures come back only when
+every owner has resumed. The pause is not saved.
+
+## Changelog
+
+What changed in each version is in [changelog.md](changelog.md).
+
+## Development
+
+```
+├── manifest.json        # plugin manifest: a service and a bar widget
+├── Service.qml          # runs the engine, owns settings.json, IPC, pause
+├── Settings.js          # keys, defaults and ranges of settings.json
+├── Rules.js             # pure: reads, groups and edits gestures.json
+├── Shortcut.js          # the emergency shortcut, through hyprctl eval
+├── BarWidget.qml        # the bar icon and its menu
+├── SettingsWindow.qml   # the settings window: Gestures, General, Advanced
+├── RuleEditor.qml       # record and edit one rule
+├── Hud.qml              # the keys shown while drawing
+├── Trail.qml            # the trail shown while drawing
+├── Chip.qml, SettingCard.qml, SettingGroup.qml
+├── engine/
+│   ├── main.py          # the engine: grabs the mouse, recognizes, runs the action
+│   ├── devices.py       # finds mice, grab, the virtual mouse (ioctl, no dependencies)
+│   ├── recognizer.py    # movement → U/D/L/R and diagonals
+│   ├── rules.py         # gestures.json: validate, choose, built-in actions
+│   ├── hypr.py          # Hyprland socket: pointer, windows, the one under the pointer
+│   └── apps.py          # installed apps from .desktop files
+├── i18n/                # en.json, es.json
+└── tests/               # python and node tests, a fake mouse through uinput
+```
+
+- Run the tests: `python3 -m unittest discover tests`
+- Validate the manifest: `omarchy plugin validate .`
+- After editing QML, reload the shell: `omarchy restart shell`
+
+## License
+
+[MIT](LICENSE).

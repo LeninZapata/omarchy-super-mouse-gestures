@@ -54,8 +54,6 @@ DEFAULT_FILE = {
         {"sequence": "D", "app": None, "action": {"builtin": "window.minimize"}},
         {"sequence": "L", "app": None, "action": {"builtin": "workspace.previous"}},
         {"sequence": "R", "app": None, "action": {"builtin": "workspace.next"}},
-        {"sequence": "D", "app": "^com\\.mitchellh\\.ghostty$", "label": "Test: Ghostty rule",
-         "action": {"argv": ["notify-send", "Super Mouse Gestures", "Ghostty rule: {class}"]}},
     ],
 }
 
