@@ -11,10 +11,10 @@ const fs = require('fs'), a = require('assert');
 const S = new Function(fs.readFileSync(process.argv[1], 'utf8').replace('.pragma library', '') +
   ';return {normalize, withValue, engineArgs, showsKeys, showsTrail, step, toggledApps, EDITABLE, RANGES}')();
 let s = S.normalize({enabled: true, devices: [{name: 'x'}], passthroughApps: ['^a$', 5, '']});
-a.equal(s.hudScale, 100);
+a.equal(s.hudScale, 120);
 a.deepEqual(s.passthroughApps, ['^a$']);
 a.equal(S.withValue(s, 'hudScale', 150).hudScale, 150);
-a.equal(S.withValue(s, 'hudScale', 999).hudScale, 100, 'out of range goes back to the default');
+a.equal(S.withValue(s, 'hudScale', 999).hudScale, 120, 'out of range goes back to the default');
 a.equal(S.withValue(s, 'hudStyle', 'both').hudStyle, 'both');
 a.equal(S.withValue(s, 'hudStyle', 'rainbow').hudStyle, 'keys');
 const args = (st) => S.engineArgs(S.withValue(s, 'hudStyle', st), '/g');

@@ -35,7 +35,7 @@ function defaults() {
     maxSegments: 6,
     hudStyle: "keys",
     hudFailMs: 700,
-    hudScale: 100,
+    hudScale: 120,
     passthroughApps: [],
     diagonals: true,
     emergencyShortcut: "SUPER + CTRL + ALT + G"

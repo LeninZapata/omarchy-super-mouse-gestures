@@ -5,7 +5,7 @@ import qs.Ui
 
 // Icono en la barra (ESQUEMA M6.T1): muestra si los gestos están encendidos. Clic izquierdo =
 // encender/apagar; clic derecho = menú (M6.T1.S2): encender/apagar, qué se ve al dibujar, tamaño
-// de las teclas, editar gestures.json y abrir el log. No guarda nada: todo va al servicio.
+// de las teclas y Ajustes (gestures.json y el log están en su pestaña Avanzado). No guarda nada: todo va al servicio.
 BarWidget {
   id: root
   moduleName: "leninzapata.super-mouse-gestures"
@@ -84,7 +84,7 @@ BarWidget {
         from: 50
         to: 200
         stepSize: 10
-        value: root.service ? root.service.settings.hudScale : 100
+        value: root.service ? root.service.settings.hudScale : 120
         onModified: function(v) { if (root.service) root.service.setSetting("hudScale", v) }
       }
 
@@ -93,16 +93,6 @@ BarWidget {
       PopupMenuRow {
         text: strings.t("menu.settings")
         onTriggered: { root.close(); if (root.service) root.service.openSettings() }
-      }
-
-      PopupMenuRow {
-        text: strings.t("menu.editGestures")
-        onTriggered: { root.close(); if (root.service) root.service.openGestures() }
-      }
-
-      PopupMenuRow {
-        text: strings.t("menu.openLog")
-        onTriggered: { root.close(); if (root.service) root.service.openLog() }
       }
     }
   }

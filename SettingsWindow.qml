@@ -40,7 +40,8 @@ FloatingWindow {
     ? ["enabled", "device", "passthrough", "emergency", "hudStyle", "hudScale", "hudFailMs", "diagonals", "moveThreshold", "segmentMin", "maxSegments"].filter(function(r) {
         return (r !== "hudScale" || Settings.showsKeys(settings.hudStyle)) && (r !== "hudFailMs" || settings.hudStyle !== "none")
       })
-    : ruleList.map(function(v) { return "rule:" + v.index }).concat(["editJson", "openLog"])
+    : tab === "gestures" ? ruleList.map(function(v) { return "rule:" + v.index })
+    : ["editJson", "openLog"]
   readonly property string currentRow: focusArea === "options" ? (rows[Math.min(optCursor, rows.length - 1)] || "") : ""
 
   // Reglas de gestures.json (Rules.js). gesturesRevision sube con cada lectura o escritura.
@@ -179,6 +180,15 @@ FloatingWindow {
     return [{ keys: "↑/↓", hint: "hint.move" }].concat(mid).concat([{ keys: "esc", hint: "hint.back" }])
   }
 
+  // Pestañas en el orden en que se ven; ←/→ dan la vuelta.
+  readonly property var tabs: [{ id: "gestures", icon: "\u{F07CB}", label: "tab.gestures" },
+                               { id: "general", icon: "󰒓", label: "tab.general" },
+                               { id: "advanced", icon: "\u{F05B7}", label: "tab.advanced" }]
+  function nextTab(step) {
+    var i = tabs.findIndex(function(t) { return t.id === tab })
+    return tabs[(i + step + tabs.length) % tabs.length].id
+  }
+
   function enterOptions() { focusArea = "options"; optCursor = 0 }
   function backToList() { focusArea = "list"; keys.forceActiveFocus() }
 
@@ -244,7 +254,7 @@ FloatingWindow {
       } else {
         // nivel pestañas: ←/→ pestaña · enter o ↓ opciones · esc cerrar
         if (event.key === Qt.Key_Escape) win.service.closeSettings()
-        else if (left || right) win.tab = win.tab === "gestures" ? "general" : "gestures"
+        else if (left || right) win.tab = win.nextTab(left ? -1 : 1)
         else if (enter || down) win.enterOptions()
         else return
       }
@@ -271,7 +281,7 @@ FloatingWindow {
           spacing: Style.space(6)
 
           Repeater {
-            model: [{ id: "gestures", icon: "\u{F07CB}", label: "tab.gestures" }, { id: "general", icon: "󰒓", label: "tab.general" }]
+            model: win.tabs
             Item {
               required property var modelData
               readonly property bool active: win.tab === modelData.id
@@ -439,8 +449,23 @@ FloatingWindow {
                 }
               }
             }
+          }
+        }
 
-            PanelSectionHeader { text: win.t("section.files").toUpperCase(); foreground: win.fg; fontFamily: win.fontFamily; topPadding: Style.space(10) }
+        // ================= pestaña Avanzado: los archivos (gestures.json a mano, log del motor)
+        Flickable {
+          anchors.fill: parent
+          visible: win.tab === "advanced"
+          contentHeight: advancedCol.implicitHeight
+          clip: true
+          boundsBehavior: Flickable.StopAtBounds
+
+          Column {
+            id: advancedCol
+            width: parent.width
+            spacing: Style.space(8)
+
+            PanelSectionHeader { text: win.t("section.files").toUpperCase(); foreground: win.fg; fontFamily: win.fontFamily; topPadding: 0 }
 
             SettingCard {
               width: parent.width
@@ -687,7 +712,7 @@ FloatingWindow {
                : [{ keys: "r", hint: "hint.record" }].concat(editor.draft.kind === "shortcut" ? [{ keys: "c", hint: "hint.capture" }] : [])
                  .concat([{ keys: "enter", hint: "hint.save" }, { keys: "esc", hint: "hint.cancel" }]))
             : win.focusArea === "options"
-            ? (win.tab === "gestures"
+            ? (win.tab !== "general"
                 ? (win.currentRule()
                     ? [{ keys: "↑/↓", hint: "hint.move" }, { keys: "←/→", hint: "hint.onOff" },
                        { keys: "enter", hint: win.armedDelete >= 0 ? "hint.confirmDelete" : "hint.edit" },
