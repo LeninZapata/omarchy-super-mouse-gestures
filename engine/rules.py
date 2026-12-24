@@ -4,9 +4,11 @@ Formato y orden de elección → ../DATOS.md («gestures.json»). Una regla mala
 avisa; nunca tumba el motor ni se lleva por delante a las demás.
 """
 
+import errno
 import json
 import os
 import re
+import stat
 
 SEQUENCE_RE = re.compile(r"^[UDLR9713]{1,10}$")   # 9↗ 7↖ 3↘ 1↙ (diagonales, C3b)
 
@@ -196,20 +198,55 @@ class RuleSet:
             f.write("\n")
 
     def maybe_reload(self) -> list:
-        """Devuelve la lista de errores de la recarga (vacía si no cambió o todo valía)."""
-        try:
-            mtime = os.stat(self.path).st_mtime_ns
-        except OSError as e:
+        """Devuelve la lista de errores de la recarga (vacía si no cambió o todo valía).
+        Las reglas lanzan órdenes: solo se cargan de un archivo normal del usuario, privado y en una
+        carpeta suya y privada. Si no, se quedan SIN reglas (fail closed), no con las de antes."""
+        problem = folder_problem(os.path.dirname(self.path) or ".")
+        fd = None
+        if not problem:
+            try:
+                fd = os.open(self.path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            except OSError as e:
+                problem = "it is a symlink" if e.errno == errno.ELOOP else e.strerror
+        if fd is not None:
+            st = os.fstat(fd)
+            problem = file_problem(st)
+        if problem:
+            if fd is not None:
+                os.close(fd)
             self.rules, self.mtime = [], None
-            return [f"gestures.json: {e.strerror}"]
-        if mtime == self.mtime:
+            return [f"gestures.json not loaded: {problem}"]
+        if st.st_mtime_ns == self.mtime:
+            os.close(fd)
             return []
-        self.mtime = mtime
+        self.mtime = st.st_mtime_ns
         try:
-            with open(self.path, encoding="utf-8") as f:
+            with os.fdopen(fd, encoding="utf-8") as f:
                 data = json.load(f)
         except (OSError, ValueError) as e:
             # Archivo roto mientras se edita: se quedan las reglas anteriores.
             return [f"gestures.json: {e}"]
         self.rules, errors = parse_file(data)
         return errors
+
+
+def folder_problem(folder: str):
+    """None si la carpeta es un directorio de verdad (no un enlace), del usuario y solo suyo (700)."""
+    try:
+        st = os.lstat(folder)
+    except OSError as e:
+        return f"its folder: {e.strerror}"
+    if not stat.S_ISDIR(st.st_mode):
+        return "its folder is not a real directory"
+    if st.st_uid != os.getuid() or st.st_mode & 0o077:
+        return "its folder must be yours and private (mode 700)"
+    return None
+
+
+def file_problem(st):
+    """None si el archivo es normal, del usuario y solo suyo (600)."""
+    if not stat.S_ISREG(st.st_mode):
+        return "it is not a regular file"
+    if st.st_uid != os.getuid() or st.st_mode & 0o077:
+        return "it must be yours and private (mode 600)"
+    return None

@@ -2,6 +2,14 @@
 
 > What changed, by version (newest first; the last 10 are kept).
 
+## 0.5.2 - 2026-12-24 13:05
+---
+- [update] Access to the mouse no longer needs the `input` group, which opens every keyboard and mouse to every program you run. `bin/setup-access` (run once with sudo) writes a udev rule that gives the user at the active seat access to the chosen mouse and to `/dev/uinput` only (`uaccess`); `--print` shows it first and `--remove` takes it away
+- [new] Without that access, Detect and the notification say so and show the command to run, instead of a generic error
+- [fix] Settings and gestures are loaded only from private folders and files that belong to you, with no symlinks; if a check fails, nothing is loaded, gestures stay off, and you are told why. The engine checks gestures.json the same way before running any rule
+- [fix] engine.log is now private (600) like the other files
+- [fix] Theme colors in the settings window are always read from Omarchy (`Commons.Color`): a bare `Color` can resolve to a Qt type of the same name on Qt 6.12
+
 ## 0.5.1 - 2026-12-21 13:39
 ---
 - [fix] The right click could stop reaching apps after the gestures came back from a pause (for example when Super Keyboard Lock unlocks on the press of the fifth click). The mouse was taken while a button was still held, so the desktop never saw that button released. The gestures now wait until every mouse button is up before taking the mouse

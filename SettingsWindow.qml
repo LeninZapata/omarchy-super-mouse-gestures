@@ -17,9 +17,9 @@ FloatingWindow {
   property var strings: null
 
   // ------------------------------------------------------------------ tema
-  readonly property color bg: Color.menu.background
-  readonly property color fg: Color.menu.text
-  readonly property color accent: Color.accent
+  readonly property color bg: Commons.Color.menu.background
+  readonly property color fg: Commons.Color.menu.text
+  readonly property color accent: Commons.Color.accent
   readonly property color mutedFg: Util.alpha(fg, 0.55)
   readonly property color lineColor: Util.alpha(fg, 0.14)
   readonly property color chipBg: Util.alpha(fg, 0.07)
@@ -109,6 +109,7 @@ FloatingWindow {
     if (service && service.probing) return t("card.device.listening").arg(service.probeSeconds)
     var r = service ? service.probeResult : ""
     if (r === "none" || r === "failed") return t("card.device." + r)
+    if (r === "noAccess") return t("card.device.noAccess").arg(service.setupCommand.replace(Quickshell.env("HOME"), "~"))
     var d = settings.devices
     return d && d.length ? d.map(function(x) { return x.name }).join(", ") : t("card.device.empty")
   }
@@ -373,7 +374,7 @@ FloatingWindow {
                 anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.PlainText
                 text: win.gesturesError ? win.t("rules.error." + win.gesturesError) : win.ruleList.length === 0 ? win.t("rules.empty") : win.t("rules.intro")
-                color: win.gesturesError ? Color.urgent : win.mutedFg
+                color: win.gesturesError ? Commons.Color.urgent : win.mutedFg
                 font.family: win.fontFamily
                 font.pixelSize: Style.font.caption
                 wrapMode: Text.WordWrap
@@ -441,7 +442,7 @@ FloatingWindow {
                       objectName: "delete-" + ruleCard.modelData.index
                       text: ruleCard.armed ? win.t("rule.confirmDelete") : win.t("rule.delete")
                       bordered: true
-                      foreground: ruleCard.armed ? Color.urgent : win.fg
+                      foreground: ruleCard.armed ? Commons.Color.urgent : win.fg
                       fontFamily: win.fontFamily
                       onClicked: win.pressDelete(ruleCard.modelData)
                     }

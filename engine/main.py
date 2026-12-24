@@ -39,7 +39,8 @@ def cmd_list(as_json: bool) -> int:
 def cmd_probe(seconds: float, include_test: bool) -> int:
     """Lee SIN tomar (sin EVIOCGRAB) todos los ratones unos segundos y dice cuál se movió.
     El ratón sigue funcionando normal mientras tanto: solo se escucha."""
-    mice = [d for d in devices.physical_mice(include_test) if devices.readable(d)]
+    every = devices.physical_mice(include_test)
+    mice = [d for d in every if devices.readable(d)]
     fds = {}
     for d in mice:
         try:
@@ -69,7 +70,8 @@ def cmd_probe(seconds: float, include_test: bool) -> int:
     rows = sorted(({"name": fds[fd].name, "event": fds[fd].event, "phys": fds[fd].phys,
                     "moves": n} for fd, n in counts.items()), key=lambda r: -r["moves"])
     pick = rows[0] if rows and rows[0]["moves"] > 0 else None
-    print(json.dumps({"pick": pick, "all": rows}))
+    # noAccess = ratones que hay pero no se dejan leer: sin acceso, Detectar dice qué orden falta.
+    print(json.dumps({"pick": pick, "all": rows, "noAccess": len(every) - len(mice)}))
     return 0 if pick else 1
 
 
@@ -298,6 +300,13 @@ def cmd_run(args) -> int:
     if not chosen:
         emit("error", msg="no chosen mouse is connected", wanted=wanted)
         return 3
+    # Sin acceso (ni la regla de bin/setup-access ni el grupo input): se dice claro y se sale con 4,
+    # para que el servicio enseñe la orden en vez de un fallo genérico.
+    missing = ([] if os.access("/dev/uinput", os.W_OK) else ["/dev/uinput"]) \
+        + [d.path for d in chosen if not devices.readable(d)]
+    if missing:
+        emit("error", msg="no access to " + ", ".join(missing) + ": run bin/setup-access (README, Requirements)")
+        return 4
 
     # Si el servicio (padre) muere, el kernel nos manda SIGTERM: el ratón nunca queda tomado
     # por un motor huérfano.

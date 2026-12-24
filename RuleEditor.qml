@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "Rules.js" as Rules
 
@@ -182,7 +183,7 @@ Item {
           objectName: "recordButton"
           text: ed.recording ? ed.t("editor.stop") : ed.t("editor.record")
           bordered: true
-          foreground: ed.recording ? Color.urgent : ed.win.accent
+          foreground: ed.recording ? Commons.Color.urgent : ed.win.accent
           background: Util.alpha(foreground, 0.20)
           fontFamily: ed.win.fontFamily
           onClicked: ed.record()
@@ -329,7 +330,7 @@ Item {
           readonly property string why: ed.saveError || ed.problem
           text: why === "duplicate" ? ed.t("editor.duplicate").arg(Rules.arrows(ed.draft.sequence))
             : why ? ed.t("editor.problem." + why) : ""
-          color: why === "duplicate" || why === "stale" || why === "file" ? Color.urgent : ed.win.mutedFg
+          color: why === "duplicate" || why === "stale" || why === "file" ? Commons.Color.urgent : ed.win.mutedFg
           font.family: ed.win.fontFamily
           font.pixelSize: Style.font.caption
           wrapMode: Text.WordWrap

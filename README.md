@@ -6,7 +6,7 @@ Hold the right mouse button, draw a gesture anywhere on the desktop and let go: 
 that gesture runs. A gesture can belong to one app (Chrome, your terminal) or work everywhere, and
 the app under the pointer wins. A plain right click, without moving, still opens the app's menu.
 
-**Status: v0.5.1.** Gestures in four directions and four diagonals, global and per-app rules,
+**Status: v0.5.2.** Gestures in four directions and four diagonals, global and per-app rules,
 system actions or keyboard shortcuts sent to the window under the pointer, a settings window to
 record gestures by drawing them, keys or a trail on screen while you draw, apps where the right
 button is left alone, and an emergency shortcut that turns everything off.
@@ -81,8 +81,10 @@ nothing, it turns red and nothing runs.
   else (movement, the other buttons, the wheel, plain right clicks) goes back out at once through a
   virtual mouse named `super-mouse-gestures-virtual-mouse`. It waits until no button is held
   before taking the mouse.
-- **`/dev/input` and `/dev/uinput`.** Reading the mouse and creating the virtual one need the
-  `input` group; see [Requirements](#requirements). The plugin reads only mouse events from the
+- **One mouse and `/dev/uinput`, nothing else.** Reading the mouse and creating the virtual one
+  need access that you give once with `bin/setup-access`: a udev rule that tags `/dev/uinput` and
+  the mouse you pick for the user at the active seat (`uaccess`), no group and no other device;
+  see [Requirements](#requirements). The plugin reads only mouse events from the
   mouse you chose; it never reads a keyboard.
 - **Hyprland.** Asks Hyprland's socket for the pointer position and the windows on screen (to
   know the app under the pointer). Sends keyboard shortcuts to that window with `hyprctl eval`,
@@ -100,6 +102,12 @@ nothing, it turns red and nothing runs.
 omarchy plugin add https://github.com/LeninZapata/omarchy-super-mouse-gestures.git --enable
 ```
 
+Give it access to your mouse once (see [Requirements](#requirements)):
+
+```bash
+sudo ~/.config/omarchy/plugins/leninzapata.super-mouse-gestures/bin/setup-access
+```
+
 The gesture icon appears on the right of the bar. Right click it, open **Settings**, go to
 **General**, press **Detect** and move the mouse you want to use. Then turn gestures on with a
 left click on the icon. Three gestures come ready: down minimizes the window, left and right
@@ -113,6 +121,12 @@ Turn gestures off first (left click on the icon), then:
 omarchy plugin remove leninzapata.super-mouse-gestures
 ```
 
+Remove the access rule **before** that command (the script lives in the plugin folder):
+
+```bash
+sudo ~/.config/omarchy/plugins/leninzapata.super-mouse-gestures/bin/setup-access --remove
+```
+
 Your settings and gestures are kept, so a reinstall picks them up. To erase them:
 
 ```bash
@@ -123,58 +137,21 @@ rm -rf ~/.config/omarchy/super-mouse-gestures ~/.local/state/omarchy/super-mouse
 
 - Omarchy with Hyprland's Lua config (tested on Omarchy 4.6 with Hyprland 0.57) and `python3`
   (standard library only).
-- **Your user in the `input` group, and `/dev/uinput` writable by that group.** Omarchy no longer
-  adds users to `input` by default, because membership lets any program you run read and send
-  input. Check with `id -nG` and `ls -l /dev/uinput`. The `ydotool` package ships the rule for
-  `/dev/uinput`; then:
+- **Access to one mouse and to `/dev/uinput`, given once.** `bin/setup-access` lists your mice,
+  asks which one gets gestures and writes `/etc/udev/rules.d/70-super-mouse-gestures.rules`. The
+  rule adds the `uaccess` tag to `/dev/uinput` and to that mouse only, so systemd-logind gives the
+  user at the active seat access to those two device nodes and to nothing else: no group, no
+  keyboard. Read it first with `--print`:
 
   ```bash
-  sudo pacman -S ydotool
-  sudo gpasswd -a "$USER" input   # log out and back in
+  ~/.config/omarchy/plugins/leninzapata.super-mouse-gestures/bin/setup-access --print                 # show the rule, write nothing
+  sudo ~/.config/omarchy/plugins/leninzapata.super-mouse-gestures/bin/setup-access                    # pick the mouse, write the rule
+  sudo ~/.config/omarchy/plugins/leninzapata.super-mouse-gestures/bin/setup-access --mouse "NAME"     # or name it (repeat for more than one)
   ```
 
-  Without that access, **Detect** finds no mouse and gestures cannot start; the mouse keeps
-  working as usual.
-
-## Settings
-
-Everything is set in the settings window (right click on the icon → **Settings**).
-
-| Setting | Default | |
-|---|---|---|
-| Mouse gestures | Off | turned on from the bar icon |
-| Which mouse | none | **Detect**, then move it |
-| Apps without gestures | none | picked from the apps open now |
-| Emergency shortcut | Super + Ctrl + Alt + G | record another one |
-| Show while drawing | Keys | Nothing, Keys, Trail or Both |
-| Key size | 120 % | 50–200 % |
-| Red when nothing matches | 700 ms | 200–3000 ms |
-| Diagonals ↗ ↖ ↘ ↙ | On | |
-| Minimum movement | 12 | 4–60; below it, it is a click |
-| Stroke length | 40 | 10–200; how far a new direction must go to count |
-| Strokes at most | 6 | 1–10 |
-
-### Gestures by hand
-
-The rules live in `gestures.json`; the **Advanced** tab opens it in your editor. The settings
-window writes the same file and keeps anything it does not know. A rule can also run your own
-command (`argv`, no shell; `{address}`, `{class}` and `{workspace}` are filled in), which is only
-edited by hand:
-
-```json
-{
-  "version": 1,
-  "rules": [
-    { "sequence": "D", "app": null, "action": { "builtin": "window.minimize" } },
-    { "sequence": "D", "app": "^google-chrome$", "label": "Reload", "action": { "shortcut": "F5" } },
-    { "sequence": "UR", "app": null, "action": { "argv": ["notify-send", "Gesture", "{class}"] } }
-  ]
-}
-```
-
-`sequence` uses `U` `D` `L` `R` and `9` ↗ `7` ↖ `3` ↘ `1` ↙ (as on a number pad). `app` is a
-pattern matched against the window class, without case; `null` means every app. `"enabled": false`
-turns a rule off without deleting it. A broken rule is skipped and the others keep working.
+  Run it again to change the mouse. Without that access, **Detect** says so and shows the command,
+  gestures cannot start, and the mouse keeps working as usual. Being in the `input` group also
+  works, but it opens every keyboard and mouse to every program you run, so it is not needed.
 
 ## Data
 
@@ -184,7 +161,9 @@ turns a rule off without deleting it. A broken rule is skipped and the others ke
 | `~/.config/omarchy/super-mouse-gestures/settings.json` | the settings above |
 | `~/.local/state/omarchy/super-mouse-gestures/engine.log` | what the engine wrote since it last started (Advanced tab → Open log) |
 
-Both folders are owner-only (`700`, files `600`). Nothing you click or draw is saved.
+Both folders are owner-only (`700`, files `600`), checked at every start: if a folder or file is
+not yours, is open to others or is a symlink, nothing is loaded and gestures stay off (gestures
+can run commands). Nothing you click or draw is saved.
 
 ## Known limits
 
@@ -237,6 +216,9 @@ What changed in each version is in [changelog.md](changelog.md).
 │   ├── rules.py         # gestures.json: validate, choose, built-in actions
 │   ├── hypr.py          # Hyprland socket: pointer, windows, the one under the pointer
 │   └── apps.py          # installed apps from .desktop files
+├── bin/
+│   ├── setup-access     # sudo, once: the udev uaccess rule for one mouse and /dev/uinput
+│   └── prepare-storage  # private folders and files at start, or nothing is loaded
 ├── i18n/                # en.json, es.json
 └── tests/               # python and node tests, a fake mouse through uinput
 ```

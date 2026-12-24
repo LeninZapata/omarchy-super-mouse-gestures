@@ -24,8 +24,11 @@ Item {
   readonly property string gesturesPath: configDir + "/gestures.json"
   readonly property string logPath: stateDir + "/engine.log"
   readonly property string enginePath: decodeURIComponent(Qt.resolvedUrl("engine/main.py").toString().replace(/^file:\/\//, ""))
+  // La orden que da acceso a UN ratón y a /dev/uinput (regla udev uaccess): se enseña tal cual.
+  readonly property string setupCommand: "sudo " + decodeURIComponent(Qt.resolvedUrl("bin/setup-access").toString().replace(/^file:\/\//, ""))
 
   property bool storageReady: false
+  property string storageError: ""        // por qué no se cargan los ajustes (carpetas o archivos no privados)
   property bool settingsLoaded: false
   property bool settingsBroken: false
   property var settings: Settings.defaults()
@@ -55,16 +58,26 @@ Item {
   }
 
   // ----------------------------------------------------------------- ajustes
+  // bin/prepare-storage: carpetas 700 y archivos 600, del usuario y sin enlaces. Si algo no cuadra NO
+  // se cargan ajustes ni reglas (fail closed): el motor no arranca y se dice por qué.
   Process {
     id: initProc
-    command: ["sh", "-c", 'umask 077\n'
-              + 'mkdir -p "$1" "$2"\n'
-              + 'chmod 700 "$1" "$2"\n'
-              + '[ -e "$1/settings.json" ] || [ -L "$1/settings.json" ] || : > "$1/settings.json"\n'
-              + 'find "$1" -maxdepth 1 -type f ! -perm 600 -exec chmod 600 {} +',
-              "init", root.configDir, root.stateDir]
+    command: ["sh", decodeURIComponent(Qt.resolvedUrl("bin/prepare-storage").toString().replace(/^file:\/\//, "")),
+              root.configDir, root.stateDir]
     running: true
-    onExited: root.storageReady = true
+    // La salida y el código pueden llegar en cualquier orden: se decide cuando están los dos.
+    property int code: -1
+    property bool outDone: false
+    stdout: StdioCollector { id: initOut; onStreamFinished: { initProc.outDone = true; root.finishStorage() } }
+    onExited: (exitCode, exitStatus) => { code = exitCode; root.finishStorage() }
+  }
+
+  function finishStorage() {
+    if (initProc.code < 0 || !initProc.outDone || storageReady || storageError) return
+    if (initProc.code === 0) { storageReady = true; return }
+    storageError = initOut.text.trim().slice(0, 300) || ("check failed (" + initProc.code + ")")
+    log("storage refused: " + storageError)
+    notify("notify.storage", storageError)
   }
 
   FileView {
@@ -244,7 +257,7 @@ Item {
   }
 
   // Códigos de salida de engine/main.py: 0 señal (apagado limpio), 3 el ratón elegido no está al
-  // arrancar; otro = fallo. Si se desconecta con el motor en marcha, el motor NO sale: avisa `lost`
+  // arrancar, 4 sin acceso al ratón o a /dev/uinput (falta bin/setup-access); otro = fallo. Si se desconecta con el motor en marcha, el motor NO sale: avisa `lost`
   // y lo retoma al volver (`ready` con `again`).
   function onEngineExit(code) {
     engineReady = false
@@ -271,7 +284,8 @@ Item {
     // Salida que el servicio no pidió (atajo de emergencia, ratón ausente, fallo): se apaga del
     // todo para que no se relance solo al reiniciar el shell (PLAN.md §3, hueco de la puerta 4).
     if (settings.enabled) {
-      notify(code === 3 ? "notify.mouseMissing" : code === 0 ? "notify.stopped" : "notify.crashed", lastError)
+      if (code === 4) notify("notify.noAccess", setupCommand)
+      else notify(code === 3 ? "notify.mouseMissing" : code === 0 ? "notify.stopped" : "notify.crashed", lastError)
       saveEnabled(false)
     }
   }
@@ -432,8 +446,8 @@ Item {
   }
 
   function onProbeOutput(text) {
-    var pick
-    try { pick = JSON.parse(text).pick } catch (e) { pick = undefined }
+    var pick, noAccess = 0
+    try { const out = JSON.parse(text); pick = out.pick; noAccess = Number(out.noAccess) || 0 } catch (e) { pick = undefined }
     probing = false
     if (pick && typeof pick.name === "string") {
       probeResult = "picked"
@@ -441,7 +455,7 @@ Item {
       next.devices = [{ name: pick.name, phys: typeof pick.phys === "string" ? pick.phys : "" }]
       writeSettings(Settings.normalize(next))
     } else {
-      probeResult = pick === undefined ? "failed" : "none"
+      probeResult = pick === undefined ? "failed" : noAccess > 0 ? "noAccess" : "none"
       reconcile()
     }
     log("probe " + probeResult)
@@ -568,6 +582,7 @@ Item {
       return JSON.stringify({
         version: root.manifest && root.manifest.version ? root.manifest.version : "",
         settingsLoaded: root.settingsLoaded,
+        storageError: root.storageError,
         settingsBroken: root.settingsBroken,
         enabled: root.settings.enabled,
         devices: root.settings.devices,

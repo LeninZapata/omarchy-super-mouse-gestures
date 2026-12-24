@@ -1,0 +1,150 @@
+#!/usr/bin/python3 -I
+"""Super Mouse Gestures: acceso a UN ratón y a /dev/uinput para quien está en la sesión activa.
+
+  sudo bin/setup-access                   lista los ratones y se elige uno (o varios: 1,3)
+  sudo bin/setup-access --mouse "NOMBRE"  ese ratón (se puede repetir)
+  sudo bin/setup-access --remove          quita la regla y el acceso
+  bin/setup-access --print [--mouse N]    enseña la regla, no escribe nada (sin root)
+
+Escribe /etc/udev/rules.d/70-super-mouse-gestures.rules con la etiqueta `uaccess`: systemd-logind
+da al usuario de la sesión activa un ACL sobre esos nodos y sobre nada más. Sustituye al grupo
+`input`, que abre todos los teclados a todos los programas del usuario (reparo del marketplace,
+issue #19514). El 70 importa: `uaccess` se aplica en 73-seat-late.rules, después.
+Los mensajes van en inglés (se leen en la terminal, como los del motor).
+"""
+import argparse
+import os
+import re
+import subprocess
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "engine"))
+import devices  # noqa: E402
+
+RULES_FILE = "/etc/udev/rules.d/70-super-mouse-gestures.rules"
+SELF = os.path.realpath(__file__)
+UINPUT_RULE = 'KERNEL=="uinput", SUBSYSTEM=="misc", OPTIONS+="static_node=uinput", TAG+="uaccess"'
+
+
+def udev_name(name: str) -> str:
+    """El nombre del ratón como patrón de udev. Las comillas, la barra invertida o un salto de línea
+    romperían la regla: se rechazan. Los comodines de udev (* ? [ ] |) valen como «un carácter»."""
+    if not name or len(name) > 128 or any(c in name for c in '"\\\n\r'):
+        raise ValueError(f"cannot use this mouse name in a udev rule: {name!r}")
+    return re.sub(r"[*?\[\]|]", "?", name)
+
+
+def rule_text(names: list) -> str:
+    lines = [
+        "# Super Mouse Gestures (leninzapata.super-mouse-gestures), written by bin/setup-access.",
+        "# The user at the active seat (logind uaccess) gets /dev/uinput and these mice, nothing else.",
+        f"# Remove with: sudo {SELF} --remove",
+        UINPUT_RULE,
+    ]
+    for n in names:
+        lines.append(f'# mouse: {n}')
+        lines.append(f'SUBSYSTEM=="input", KERNEL=="event*", ENV{{ID_INPUT_MOUSE}}=="1", '
+                     f'ATTRS{{name}}=="{udev_name(n)}", TAG+="uaccess"')
+    return "\n".join(lines) + "\n"
+
+
+def names_in_file(path: str) -> list:
+    """Los ratones de una regla ya escrita (cada uno lleva su línea «# mouse: NOMBRE»)."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return [line[len("# mouse: "):].rstrip("\n") for line in f if line.startswith("# mouse: ")]
+    except OSError:
+        return []
+
+
+def pick_interactively(mice: list) -> list:
+    if not mice:
+        sys.exit("No mouse found (only real mice with a right button are listed).")
+    print("Mice connected now:")
+    for i, d in enumerate(mice, 1):
+        print(f"  {i}) {d.name}")
+    answer = input("Which one gets gestures? Number (several: 1,3): ").strip()
+    try:
+        chosen = [mice[int(x) - 1] for x in answer.split(",") if x.strip()]
+    except (ValueError, IndexError):
+        sys.exit("Nothing written: not a number from the list.")
+    if not chosen:
+        sys.exit("Nothing written.")
+    return list(dict.fromkeys(d.name for d in chosen))
+
+
+def run(*argv) -> None:
+    subprocess.run(argv, check=False)
+
+
+def retrigger(names: list) -> None:
+    """Que udev vuelva a pasar por /dev/uinput y por esos ratones: así logind pone (o deja de poner)
+    el ACL ya, sin desenchufar nada ni reiniciar."""
+    run("udevadm", "control", "--reload-rules")
+    run("udevadm", "trigger", "--action=change", "--subsystem-match=misc", "--sysname-match=uinput")
+    for d in devices.physical_mice():
+        if d.name in names:
+            run("udevadm", "trigger", "--action=change", "/sys/class/input/" + d.event)
+    run("udevadm", "settle", "--timeout=5")
+
+
+def drop_user_acl(names: list) -> None:
+    """Al quitar la regla, el ACL ya puesto seguiría hasta reiniciar: se borra el del usuario de sudo."""
+    uid = os.environ.get("SUDO_UID", "")
+    if not uid.isdigit() or uid == "0":
+        return
+    paths = ["/dev/uinput"] + [d.path for d in devices.physical_mice() if d.name in names]
+    for p in paths:
+        run("setfacl", "-x", f"u:{uid}", p)
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="Give the user at the active seat access to one mouse and "
+                                             "/dev/uinput for Super Mouse Gestures (udev uaccess).")
+    ap.add_argument("--mouse", action="append", default=[], help="mouse name, as listed (repeatable)")
+    ap.add_argument("--remove", action="store_true", help="remove the rule and the access it gave")
+    ap.add_argument("--print", action="store_true", help="print the rule; write nothing")
+    ap.add_argument("--rules-file", default=RULES_FILE, help=argparse.SUPPRESS)   # pruebas
+    args = ap.parse_args(argv)
+
+    if args.remove:
+        if os.geteuid() != 0 and not args.print:
+            sys.exit(f"Run it with sudo: sudo {SELF} --remove")
+        names = names_in_file(args.rules_file)
+        if args.print:
+            print(f"would remove {args.rules_file} ({', '.join(names) or 'no mice'})")
+            return 0
+        try:
+            os.remove(args.rules_file)
+        except FileNotFoundError:
+            print("No rule to remove.")
+            return 0
+        retrigger(names)
+        drop_user_acl(names)
+        print(f"Removed {args.rules_file}. Super Mouse Gestures can no longer read "
+              f"{', '.join(names) or 'any mouse'} or create its virtual mouse.")
+        return 0
+
+    try:
+        names = list(dict.fromkeys(args.mouse)) or pick_interactively(devices.physical_mice())
+        text = rule_text(names)
+    except ValueError as e:
+        sys.exit(str(e))
+    if args.print:
+        print(text, end="")
+        return 0
+    if os.geteuid() != 0:
+        sys.exit(f"Run it with sudo: sudo {SELF}   (or add --print to see the rule first)")
+    tmp = args.rules_file + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(tmp, args.rules_file)
+    retrigger(names)
+    print(f"Wrote {args.rules_file}: you can use {', '.join(names)} and the virtual mouse, "
+          "nothing else. Now open Settings → General → Detect, move that mouse, and turn gestures on.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

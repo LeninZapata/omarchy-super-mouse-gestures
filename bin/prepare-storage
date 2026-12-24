@@ -1,0 +1,22 @@
+#!/bin/sh
+# Super Mouse Gestures: deja privadas las carpetas de datos y comprueba que son de verdad del usuario.
+#   prepare-storage CONFIG_DIR STATE_DIR   (lo lanza Service.qml al arrancar)
+# Carpetas 700 y archivos 600, sin enlaces simbólicos. Si algo no cuadra sale con un código ≠ 0 y el
+# motivo en la salida: el servicio no carga ajustes ni reglas (fail closed), porque las reglas lanzan
+# órdenes (reparo del marketplace, issue #19514). Los mensajes en inglés, como los del motor.
+umask 077
+[ $# -eq 2 ] || { echo "usage: prepare-storage CONFIG_DIR STATE_DIR"; exit 2; }
+for d in "$1" "$2"; do
+  [ -L "$d" ] && { echo "$d is a symlink"; exit 10; }
+  mkdir -p "$d" || { echo "cannot create $d"; exit 11; }
+  { [ -d "$d" ] && [ -O "$d" ]; } || { echo "$d is not your own folder"; exit 12; }
+  { chmod 700 "$d" && [ "$(stat -c %a "$d")" = 700 ]; } || { echo "$d cannot be made private (700)"; exit 13; }
+done
+[ -e "$1/settings.json" ] || [ -L "$1/settings.json" ] || : > "$1/settings.json"
+for f in "$1/settings.json" "$1/gestures.json" "$2/engine.log"; do
+  [ -e "$f" ] || [ -L "$f" ] || continue
+  [ -L "$f" ] && { echo "$f is a symlink"; exit 14; }
+  { [ -f "$f" ] && [ -O "$f" ]; } || { echo "$f is not your own regular file"; exit 15; }
+  chmod 600 "$f" || { echo "$f cannot be made private (600)"; exit 16; }
+done
+find "$1" "$2" -maxdepth 1 -type f ! -perm 600 -exec chmod 600 {} +

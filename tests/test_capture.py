@@ -454,5 +454,48 @@ class Probe(unittest.TestCase):
         self.assertEqual(json.loads(out)["pick"]["name"], devices.TEST_NAME)
 
 
+class NoAccess(unittest.TestCase):
+    """Sin acceso (ni la regla de bin/setup-access ni el grupo input) el motor lo dice claro: Detectar
+    cuenta los ratones que no se dejan leer y --run sale con 4 sin abrir ni tomar nada."""
+
+    def setUp(self):
+        import contextlib, io
+        import main as engine_main
+        self.main, self.io, self.ctx = engine_main, io, contextlib
+        self.real = devices.readable
+        devices.readable = lambda d: False
+
+    def tearDown(self):
+        devices.readable = self.real
+
+    def capture(self, fn, *args):
+        buf = self.io.StringIO()
+        with self.ctx.redirect_stdout(buf):
+            code = fn(*args)
+        return code, buf.getvalue()
+
+    def test_detect_counts_the_mice_it_cannot_read(self):
+        code, out = self.capture(self.main.cmd_probe, 0.1, False)
+        res = json.loads(out)
+        self.assertEqual(code, 1)
+        self.assertIsNone(res["pick"])
+        self.assertEqual(res["noAccess"], len(devices.physical_mice()))
+
+    def test_run_stops_with_code_4_before_taking_anything(self):
+        import argparse
+        devices.readable = self.real     # FakeMouse espera a poder leerse
+        fake = FakeMouse()
+        devices.readable = lambda d: False
+        try:
+            time.sleep(0.3)
+            args = argparse.Namespace(devices_json=json.dumps([{"name": devices.TEST_NAME, "phys": ""}]))
+            code, out = self.capture(self.main.cmd_run, args)
+        finally:
+            fake.close()
+        self.assertEqual(code, 4)
+        self.assertIn("no access", out)
+        self.assertIn("setup-access", out)
+
+
 if __name__ == "__main__":
     unittest.main()

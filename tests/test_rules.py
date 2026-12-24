@@ -139,9 +139,10 @@ class RuleSetTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def write(self, data):
+    def write(self, data, mode=0o600):
         with open(self.path, "w") as f:
             f.write(data if isinstance(data, str) else json.dumps(data))
+        os.chmod(self.path, mode)
         os.utime(self.path, ns=(time.time_ns(), time.time_ns()))
 
     def test_default_file_is_private(self):
@@ -152,10 +153,10 @@ class RuleSetTest(unittest.TestCase):
         self.assertEqual(len(self.rs.rules), len(rules.DEFAULT_FILE["rules"]))
 
     def test_existing_file_is_not_overwritten(self):
-        os.makedirs(os.path.dirname(self.path))
+        os.makedirs(os.path.dirname(self.path), mode=0o700)
         self.write({"rules": []})
         self.rs.ensure_default()
-        self.rs.maybe_reload()
+        self.assertEqual(self.rs.maybe_reload(), [])
         self.assertEqual(self.rs.rules, [])
 
     def test_reload_only_when_changed(self):
@@ -176,6 +177,53 @@ class RuleSetTest(unittest.TestCase):
         self.write("{ not json")
         errors = self.rs.maybe_reload()
         self.assertEqual(len(errors), 1)
+        self.assertEqual(len(self.rs.rules), len(rules.DEFAULT_FILE["rules"]))
+
+
+    # Las reglas lanzan órdenes: solo de un archivo normal, del usuario y privado, en una carpeta
+    # suya y privada. Si no, el motor se queda SIN reglas (fail closed), no con las de antes.
+    def loaded_defaults(self):
+        self.rs.ensure_default()
+        self.assertEqual(self.rs.maybe_reload(), [])
+        self.assertTrue(self.rs.rules)
+
+    def assert_refused(self, why):
+        errors = self.rs.maybe_reload()
+        self.assertEqual(len(errors), 1)
+        self.assertIn("not loaded", errors[0])
+        self.assertIn(why, errors[0])
+        self.assertEqual(self.rs.rules, [], "nothing stays loaded")
+
+    def test_file_readable_by_others_is_refused(self):
+        self.loaded_defaults()
+        os.chmod(self.path, 0o644)
+        self.assert_refused("600")
+
+    def test_open_folder_is_refused(self):
+        self.loaded_defaults()
+        os.chmod(os.path.dirname(self.path), 0o755)
+        self.assert_refused("700")
+
+    def test_symlinked_file_is_refused(self):
+        self.loaded_defaults()
+        real = os.path.join(self.tmp.name, "elsewhere.json")
+        os.rename(self.path, real)
+        os.symlink(real, self.path)
+        self.assert_refused("symlink")
+
+    def test_symlinked_folder_is_refused(self):
+        self.loaded_defaults()
+        conf = os.path.dirname(self.path)
+        os.rename(conf, conf + "-real")
+        os.symlink(conf + "-real", conf)
+        self.assert_refused("real directory")
+
+    def test_fixed_file_loads_again(self):
+        self.loaded_defaults()
+        os.chmod(self.path, 0o640)
+        self.assert_refused("600")
+        os.chmod(self.path, 0o600)
+        self.assertEqual(self.rs.maybe_reload(), [])
         self.assertEqual(len(self.rs.rules), len(rules.DEFAULT_FILE["rules"]))
 
 
