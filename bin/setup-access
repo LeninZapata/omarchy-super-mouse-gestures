@@ -23,6 +23,11 @@ en comentarios `# smg-…`, la identidad de cada nodo que marca y si el usuario 
 (getfacl). Al cambiar de ratón o con --remove solo se miran esos nodos (nunca «todos los ratones»), y
 el ACL se quita solo si no era previo y, tras recargar udev, ninguna otra regla lo marca `uaccess`.
 Una regla de la 0.5.2/0.5.3 no trae ese registro: entonces no se quita nada (se dice).
+
+0.5.5 (cuarto reparo): un permiso es de un nodo Y de un usuario. El registro apunta los UID que
+recibieron el ACL, y no se suponen: se comparan los del nodo antes y después de poner la regla (logind
+se lo da a quien está en la sesión activa, que puede no ser quien ejecutó sudo). Al quitar se usan esos
+UID, nunca el de quien ejecuta ahora. Un registro sin UID (0.5.4) no demuestra nada: se deja todo.
 Los mensajes van en inglés (se leen en la terminal, como los del motor).
 """
 import argparse
@@ -102,28 +107,29 @@ def rule_line(ident: dict) -> str:
 IDENT_KEYS = ("name", "phys", "uniq", "vendor", "product")
 
 
-def record(ident: dict, pre: bool) -> str:
-    """La línea que dice qué nodo marca la regla y si el ACL ya estaba antes (entonces no es nuestro)."""
+def record(ident: dict, uids) -> str:
+    """La línea que dice qué nodo marca la regla y a qué UID le dio acceso."""
     data = {k: ident.get(k, "") for k in IDENT_KEYS}
-    data["preexisting_acl"] = bool(pre)
+    data["granted_uids"] = sorted(uids)
     return "# smg-device: " + json.dumps(data, ensure_ascii=True, sort_keys=True)
 
 
-def rule_text(idents: list, pre: dict = None, uinput_pre: bool = True) -> str:
-    """pre = {event: bool}: si el usuario ya tenía ACL en ese nodo antes de la regla. Sin dato = sí
-    (lo seguro: lo que no sabemos si dimos, no lo quitamos)."""
-    pre = pre or {}
+def rule_text(idents: list, granted: dict = None, uinput_granted=()) -> str:
+    """granted = {event: UIDs a los que esta regla dio el ACL}. Sin dato = ninguno (lo seguro: lo que
+    no consta que dimos, no se quita)."""
+    granted = granted or {}
     lines = [
         "# Super Mouse Gestures (leninzapata.super-mouse-gestures), written by bin/setup-access.",
         "# The user at the active seat (logind uaccess) gets /dev/uinput and these mice, nothing else.",
         "# Each mouse is matched by name, port, vendor and product, so a twin in another port is not.",
         f"# Remove with: sudo {SELF} --remove",
-        "# smg-uinput: " + json.dumps({"preexisting_acl": bool(uinput_pre)}),
+        "# granted_uids: the users seen receiving access from this rule; only theirs is ever taken away.",
+        "# smg-uinput: " + json.dumps({"granted_uids": sorted(uinput_granted)}),
         UINPUT_RULE,
     ]
     for ident in idents:
         lines.append(f'# mouse: {ident["name"]}')
-        lines.append(record(ident, pre.get(ident.get("event"), True)))
+        lines.append(record(ident, granted.get(ident.get("event"), ())))
         lines.append(rule_line(ident))
     return "\n".join(lines) + "\n"
 
@@ -138,8 +144,8 @@ def names_in_file(path: str) -> list:
 
 
 def granted_in_file(path: str):
-    """Lo que dio la regla escrita: (lista de identidades con preexisting_acl, uinput o None).
-    Una regla vieja sin registro devuelve ([], None): no hay nada que podamos demostrar que dimos."""
+    """El registro de la regla escrita: (lista de identidades con granted_uids, uinput o None).
+    Una regla sin registro (0.5.3 o anterior) devuelve ([], None)."""
     devs, uinput = [], None
     try:
         with open(path, encoding="utf-8") as f:
@@ -158,6 +164,15 @@ def granted_in_file(path: str):
     except OSError:
         pass
     return devs, uinput
+
+
+def granted_uids(rec):
+    """Los UID de un registro, o None si no los dice bien (0.5.4 o editado a mano): entonces no se
+    puede demostrar de quién es el ACL y no se quita ninguno."""
+    uids = rec.get("granted_uids") if isinstance(rec, dict) else None
+    if not isinstance(uids, list) or any(type(u) is not int or u <= 0 for u in uids):
+        return None
+    return set(uids)
 
 
 def same_device(ident: dict, rec: dict) -> bool:
@@ -222,22 +237,20 @@ def retrigger(devs: list) -> None:
     run("udevadm", "settle", "--timeout=5")
 
 
-def sudo_uid() -> str:
-    uid = os.environ.get("SUDO_UID", "")
-    return uid if uid.isdigit() and uid != "0" else ""
-
-
-def has_user_acl(path: str, uid: str) -> bool:
-    """¿El usuario tiene YA una entrada ACL propia en ese nodo? Si no se puede saber, sí (lo seguro)."""
-    if not uid:
-        return True
+def acl_uids(path: str):
+    """Los UID con una entrada ACL propia en ese nodo; None si no se puede saber."""
     try:
         r = subprocess.run(["getfacl", "-c", "-n", "-p", path], capture_output=True, text=True, check=False)
     except OSError:
-        return True
+        return None
     if r.returncode != 0:
-        return True
-    return any(line.startswith(f"user:{uid}:") for line in r.stdout.splitlines())
+        return None
+    return {int(m.group(1)) for m in re.finditer(r"^user:(\d+):", r.stdout, re.MULTILINE)}
+
+
+def new_uids(before, after) -> set:
+    """Quién ganó acceso al poner la regla. Si falta una de las dos lecturas, nadie consta."""
+    return set() if before is None or after is None else after - before
 
 
 def still_tagged(path: str) -> bool:
@@ -254,24 +267,40 @@ def still_tagged(path: str) -> bool:
 
 
 def revoke_ours(items: list) -> list:
-    """items = [(ruta, preexisting_acl)] de nodos que NUESTRA regla anterior marcaba y la nueva ya no.
-    Solo se quita el ACL si no era previo y ninguna otra regla lo marca ya. Devuelve lo que se dejó."""
-    uid = sudo_uid()
+    """items = [(ruta, UIDs apuntados o None)] de nodos que NUESTRA regla anterior marcaba y la nueva ya
+    no. Se quita el ACL de esos UID y de ninguno más, y solo si ninguna otra regla marca el nodo.
+    Devuelve [(ruta, UIDs que siguen con acceso)]; UIDs None = no se pudo leer."""
     kept = []
-    for path, pre in items:
-        if not uid or pre or still_tagged(path):
-            kept.append(path)
-            continue
-        run("setfacl", "-x", f"u:{uid}", path)
+    for path, uids in items:
+        now = acl_uids(path)
+        if now and uids and not still_tagged(path):
+            for uid in sorted(uids & now):
+                run("setfacl", "-x", f"u:{uid}", path)
+            now = acl_uids(path)
+        if now is None or now:
+            kept.append((path, now))
     return kept
 
 
-def explain_kept(kept: list, legacy: bool) -> None:
-    if legacy:
-        print("The previous rule (from 0.5.3 or older) did not record what it granted, so no access was "
-              "taken away here; whatever it gave ends at the next reboot.")
-    for path in kept:
-        print(f"Left access to {path} as it was: you had it before this script, or another rule still grants it.")
+def explain_kept(kept: list, unproven: bool) -> None:
+    if unproven:
+        print("The previous rule (from 0.5.4 or older) did not record which user it gave access to, so no "
+              "access was taken away for it; whatever it gave ends at the next reboot.")
+    for path, uids in kept:
+        if uids is None:
+            print(f"Could not read who has access to {path}, so it was left as it was.")
+        else:
+            print(f"Left access to {path} for user id {', '.join(map(str, sorted(uids)))}: this script has no "
+                  "record of giving it, or another rule still grants it. If it came with a later login "
+                  "while the rule was in place, it ends at the next reboot.")
+
+
+def write_rule(path: str, text: str) -> None:
+    tmp = path + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(tmp, path)
 
 
 def input_group_notice(leave: bool, ask: bool) -> None:
@@ -330,14 +359,12 @@ def main(argv=None) -> int:
             return 0
         ours = [d for d in devices.physical_mice() if any(same_device(identity(d), r) for r in old_devs)]
         retrigger(ours)
-        items = [(d.path, next(r for r in old_devs if same_device(identity(d), r)).get("preexisting_acl", True))
-                 for d in ours]
-        if old_uinput is not None:
-            items.insert(0, ("/dev/uinput", old_uinput.get("preexisting_acl", True)))
+        items = [(d.path, granted_uids(next(r for r in old_devs if same_device(identity(d), r)))) for d in ours]
+        items.insert(0, ("/dev/uinput", granted_uids(old_uinput)))
         kept = revoke_ours(items)
-        print(f"Removed {args.rules_file}. Super Mouse Gestures can no longer read "
-              f"{', '.join(names) or 'any mouse'} or create its virtual mouse.")
-        explain_kept(kept, old_uinput is None)
+        print(f"Removed {args.rules_file}: it no longer gives access to {', '.join(names) or 'any mouse'} "
+              "or to the virtual mouse.")
+        explain_kept(kept, any(granted_uids(r) is None for r in [old_uinput, *old_devs]))
         input_group_notice(args.leave_input_group, ask=False)
         return 0
 
@@ -353,33 +380,37 @@ def main(argv=None) -> int:
         for d in chosen:
             check_mouse(d)
         old_devs, old_uinput = granted_in_file(args.rules_file)
-        legacy = bool(names_in_file(args.rules_file)) and old_uinput is None
-        uid = sudo_uid() or (str(os.getuid()) if os.getuid() else "")
+        legacy = bool(names_in_file(args.rules_file)) and any(
+            granted_uids(r) is None for r in [old_uinput, *old_devs])
         idents = [identity(d) for d in chosen]
-        pre = {}
-        for ident, d in zip(idents, chosen):
-            # Si nuestra regla ya lo marcaba, el ACL de ahora es nuestro: vale lo que se apuntó entonces.
-            rec = next((r for r in old_devs if same_device(ident, r)), None)
-            pre[d.event] = rec.get("preexisting_acl", True) if rec else has_user_acl(d.path, uid)
-        uinput_pre = (old_uinput.get("preexisting_acl", True) if old_uinput is not None
-                      else has_user_acl("/dev/uinput", uid))
-        text = rule_text(idents, pre, uinput_pre)
+        # Lo que nuestra regla anterior ya había dado en los nodos que se quedan sigue siendo nuestro.
+        granted = {d.event: next((granted_uids(r) or set() for r in old_devs if same_device(ident, r)), set())
+                   for ident, d in zip(idents, chosen)}
+        uinput_granted = granted_uids(old_uinput) or set()
+        text = rule_text(idents, granted, uinput_granted)
     except ValueError as e:
         sys.exit(str(e))
     if args.print:
         print(text, end="")
         return 0
-    tmp = args.rules_file + ".tmp"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(text)
-    os.replace(tmp, args.rules_file)
+    # Primero sin los permisos nuevos y, tras verlos aparecer, con ellos: si algo se corta en medio, el
+    # registro se queda corto (no se quitará algo nuestro), nunca de más.
+    before = {p: acl_uids(p) for p in ["/dev/uinput", *(d.path for d in chosen)]}
+    # Quien ya no tiene la entrada dejó de tener lo nuestro: si la recupera por otro lado, no es nuestra.
+    uinput_granted &= before["/dev/uinput"] or set()
+    for d in chosen:
+        granted[d.event] &= before[d.path] or set()
+    write_rule(args.rules_file, rule_text(idents, granted, uinput_granted))
     # Al cambiar de ratón, el que marcaba nuestra regla anterior pierde el ACL que le dimos (y nada más).
     chosen_events = {c.event for c in chosen}
     left = [(d, r) for d in mice if d.event not in chosen_events
             for r in old_devs if same_device(identity(d), r)]
     retrigger(chosen + [d for d, _ in left])
-    kept = revoke_ours([(d.path, r.get("preexisting_acl", True)) for d, r in left])
+    uinput_granted |= new_uids(before["/dev/uinput"], acl_uids("/dev/uinput"))
+    for d in chosen:
+        granted[d.event] |= new_uids(before[d.path], acl_uids(d.path))
+    write_rule(args.rules_file, rule_text(idents, granted, uinput_granted))
+    kept = revoke_ours([(d.path, granted_uids(r)) for d, r in left])
     print(f"Wrote {args.rules_file}: you can use {', '.join(label(d) for d in chosen)} and the virtual "
           "mouse, nothing else. Now open Settings → General → Detect, move that mouse, and turn gestures on.")
     explain_kept(kept, legacy)

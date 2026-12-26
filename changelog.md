@@ -2,6 +2,11 @@
 
 > What changed, by version (newest first; the last 10 are kept).
 
+## 0.5.5 - 2026-12-26 10:06
+---
+- [fix] `bin/setup-access` now records which user received access to each device, by user id, and takes away only that user's access, whoever runs it. On a shared computer, an administrator who changes the mouse or runs `--remove` keeps their own access, and the user who had received it loses it. The user is not assumed: the script compares who has access before and after the rule is applied
+- [fix] A rule written by 0.5.4 or older does not say which user it gave access to, so nothing is taken away for it (the script says so); what it gave ends at the next reboot
+
 ## 0.5.4 - 2026-12-26 07:28
 ---
 - [fix] `bin/setup-access` only takes away access it can show it gave. The rule now records each device it grants and whether you already had access there before; changing the mouse or `--remove` looks only at those devices (never at every mouse), and keeps an access you had before or that another rule still grants. A rule written by 0.5.3 or older has no such record, so nothing is taken away from it (the script says so)
