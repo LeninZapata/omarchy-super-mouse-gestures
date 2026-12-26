@@ -120,41 +120,139 @@ class ChoiceTest(unittest.TestCase):
 
 
 class WriteTest(unittest.TestCase):
-    """main() como si fuera root, con los ratones falsos y sin ejecutar udevadm/setfacl/gpasswd."""
+    """main() como si fuera root, con los ratones falsos y sin ejecutar udevadm/setfacl/gpasswd.
+    Solo se quita un ACL que la regla anterior apuntó como suyo (0.5.4, tercer reparo de #19514)."""
 
-    def write(self, *args, env=None):
+    def run_main(self, *args, old=None, had_acl=(), tagged=(), env=None):
+        """old = texto de la regla que ya había; had_acl = rutas donde el usuario YA tenía ACL;
+        tagged = rutas que otra regla sigue marcando `uaccess`."""
         calls = []
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.object(sa.os, "geteuid", return_value=0), \
                 mock.patch.object(sa.devices, "physical_mice", return_value=MICE), \
                 mock.patch.object(sa, "udev_props", return_value={}), \
+                mock.patch.object(sa, "sysattr", return_value=""), \
+                mock.patch.object(sa, "has_user_acl", side_effect=lambda p, uid: p in had_acl), \
+                mock.patch.object(sa, "still_tagged", side_effect=lambda p: p in tagged), \
                 mock.patch.object(sa, "run", side_effect=lambda *a: calls.append(a)), \
                 mock.patch.object(sa, "input_group_notice"), \
                 mock.patch.dict(sa.os.environ, env or {"SUDO_UID": "1000"}), \
-                contextlib.redirect_stdout(io.StringIO()):
+                contextlib.redirect_stdout(io.StringIO()) as out:
             target = os.path.join(tmp, "70.rules")
+            if old is not None:
+                with open(target, "w") as f:
+                    f.write(old)
             rc = sa.main([*args, "--rules-file", target])
-            with open(target) as f:
-                text = f.read()
-        return rc, text, calls
+            text = ""
+            if os.path.exists(target):
+                with open(target) as f:
+                    text = f.read()
+        revoked = sorted(c[-1] for c in calls if c[:2] == ("setfacl", "-x"))
+        return rc, text, revoked, out.getvalue()
+
+    def rule_for(self, *args, **kw):
+        """La regla que escribiría la 0.5.4 para esos argumentos (para usarla como «la de antes»)."""
+        return self.run_main(*args, **kw)[1]
 
     def test_only_the_chosen_twin_is_in_the_rule(self):
-        rc, text, _ = self.write("--device", "event4")
+        rc, text, _, _ = self.run_main("--device", "event4")
         self.assertEqual(rc, 0)
         rules = rules_of(text)
         self.assertEqual(len(rules), 2)
         self.assertIn("usb-0000:07:00.4-1/input1", rules[1])
         self.assertNotIn("usb-0000:07:00.4-2/input1", text)
 
-    def test_switching_mouse_drops_the_access_of_the_others(self):
-        _, _, calls = self.write("--device", "event9")
-        dropped = [c[-1] for c in calls if c[:2] == ("setfacl", "-x")]
-        self.assertEqual(sorted(dropped), ["/dev/input/event16", "/dev/input/event4"])
-        self.assertTrue(all(c[2] == "u:1000" for c in calls if c[:2] == ("setfacl", "-x")))
+    def test_the_rule_records_what_it_grants_and_what_was_there(self):
+        _, text, _, _ = self.run_main("--device", "event4", had_acl={"/dev/uinput"})
+        with tempfile.NamedTemporaryFile("w", delete=False) as f:
+            f.write(text)
+        try:
+            devs, uinput = sa.granted_in_file(f.name)
+        finally:
+            os.unlink(f.name)
+        self.assertEqual(uinput, {"preexisting_acl": True})
+        self.assertEqual(len(devs), 1)
+        self.assertEqual(devs[0]["phys"], TWIN_A.phys)
+        self.assertFalse(devs[0]["preexisting_acl"])
+
+    def test_a_first_rule_takes_nothing_away(self):
+        _, _, revoked, _ = self.run_main("--device", "event9")
+        self.assertEqual(revoked, [])
+
+    def test_switching_takes_away_only_what_the_old_rule_gave(self):
+        old = self.rule_for("--device", "event4")
+        _, _, revoked, _ = self.run_main("--device", "event9", old=old)
+        self.assertEqual(revoked, ["/dev/input/event4"])          # event16 nunca fue nuestro
+
+    def test_an_acl_that_was_there_before_is_kept(self):
+        old = self.rule_for("--device", "event4", had_acl={"/dev/input/event4"})
+        _, _, revoked, out = self.run_main("--device", "event9", old=old, had_acl={"/dev/input/event4"})
+        self.assertEqual(revoked, [])
+        self.assertIn("/dev/input/event4", out)
+
+    def test_a_node_another_rule_still_grants_is_kept(self):
+        old = self.rule_for("--device", "event4")
+        _, _, revoked, _ = self.run_main("--device", "event9", old=old, tagged={"/dev/input/event4"})
+        self.assertEqual(revoked, [])
+
+    def test_rewriting_the_same_mouse_keeps_its_record(self):
+        old = self.rule_for("--device", "event4")
+        # Ahora el usuario tiene ACL en event4, pero se lo dio nuestra regla: sigue apuntado como nuestro.
+        _, text, _, _ = self.run_main("--device", "event4", old=old, had_acl={"/dev/input/event4"})
+        self.assertIn('"preexisting_acl": false', text.split("# mouse:")[1])
+
+    def test_a_rule_from_0_5_3_takes_nothing_away(self):
+        legacy = "\n".join(l for l in self.rule_for("--device", "event4").splitlines()
+                            if not l.startswith("# smg-")) + "\n"
+        _, _, revoked, out = self.run_main("--device", "event9", old=legacy)
+        self.assertEqual(revoked, [])
+        self.assertIn("did not record", out)
+
+    def test_remove_takes_away_only_what_it_gave(self):
+        old = self.rule_for("--device", "event4")
+        rc, text, revoked, _ = self.run_main("--remove", old=old)
+        self.assertEqual((rc, text), (0, ""))
+        self.assertEqual(revoked, ["/dev/input/event4", "/dev/uinput"])
+
+    def test_remove_keeps_uinput_when_another_rule_grants_it(self):
+        old = self.rule_for("--device", "event4")
+        _, _, revoked, _ = self.run_main("--remove", old=old, tagged={"/dev/uinput"})
+        self.assertEqual(revoked, ["/dev/input/event4"])
+        old = self.rule_for("--device", "event4", had_acl={"/dev/uinput"})
+        _, _, revoked, _ = self.run_main("--remove", old=old)
+        self.assertEqual(revoked, ["/dev/input/event4"])
 
     def test_without_sudo_uid_no_acl_is_touched(self):
-        _, _, calls = self.write("--device", "event9", env={"SUDO_UID": ""})
-        self.assertFalse([c for c in calls if c[0] == "setfacl"])
+        old = self.rule_for("--device", "event4")
+        _, _, revoked, _ = self.run_main("--device", "event9", old=old, env={"SUDO_UID": ""})
+        self.assertEqual(revoked, [])
+
+
+class AclProbeTest(unittest.TestCase):
+    def fake(self, rc=0, out=""):
+        return mock.patch.object(sa.subprocess, "run",
+                                 return_value=types.SimpleNamespace(returncode=rc, stdout=out))
+
+    def test_user_acl_is_read_from_getfacl(self):
+        with self.fake(out="user::rw-\nuser:1000:rw-\ngroup::rw-\n"):
+            self.assertTrue(sa.has_user_acl("/dev/input/event4", "1000"))
+        with self.fake(out="user::rw-\ngroup::rw-\n"):
+            self.assertFalse(sa.has_user_acl("/dev/input/event4", "1000"))
+
+    def test_unknown_counts_as_there_before(self):
+        with self.fake(rc=1):
+            self.assertTrue(sa.has_user_acl("/dev/input/event4", "1000"))
+        self.assertTrue(sa.has_user_acl("/dev/input/event4", ""))
+        with mock.patch.object(sa.subprocess, "run", side_effect=OSError):
+            self.assertTrue(sa.has_user_acl("/dev/input/event4", "1000"))
+
+    def test_still_tagged_reads_current_tags(self):
+        with self.fake(out="DEVNAME=/dev/uinput\nCURRENT_TAGS=:seat:uaccess:\n"):
+            self.assertTrue(sa.still_tagged("/dev/uinput"))
+        with self.fake(out="DEVNAME=/dev/uinput\nCURRENT_TAGS=:seat:\n"):
+            self.assertFalse(sa.still_tagged("/dev/uinput"))
+        with self.fake(rc=1):
+            self.assertTrue(sa.still_tagged("/dev/uinput"))
 
 
 class InputGroupTest(unittest.TestCase):

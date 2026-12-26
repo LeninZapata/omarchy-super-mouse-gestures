@@ -6,7 +6,7 @@ Hold the right mouse button, draw a gesture anywhere on the desktop and let go: 
 that gesture runs. A gesture can belong to one app (Chrome, your terminal) or work everywhere, and
 the app under the pointer wins. A plain right click, without moving, still opens the app's menu.
 
-**Status: v0.5.3.** Gestures in four directions and four diagonals, global and per-app rules,
+**Status: v0.5.4.** Gestures in four directions and four diagonals, global and per-app rules,
 system actions or keyboard shortcuts sent to the window under the pointer, a settings window to
 record gestures by drawing them, keys or a trail on screen while you draw, apps where the right
 button is left alone, and an emergency shortcut that turns everything off.
@@ -153,8 +153,10 @@ rm -rf ~/.config/omarchy/super-mouse-gestures ~/.local/state/omarchy/super-mouse
   ```
 
   `--mouse "NAME"` also works when only one connected mouse has that name. Run it again to change
-  the mouse: the one you leave loses its access at once. If you plug the mouse into another port,
-  run it again too. Without that access, **Detect** says so and shows the command, gestures cannot
+  the mouse: the one you leave loses the access this script gave it, at once. The rule records what
+  it granted, so the script only takes away that: if you already had access to a device before, or
+  another rule still grants it, it is left as it was (`--remove` works the same way). If you plug the
+  mouse into another port, run it again too. Without that access, **Detect** says so and shows the command, gestures cannot
   start, and the mouse keeps working as usual.
 
 - **Upgrading from 0.5.1 or earlier.** Those versions asked you to join the `input` group, which

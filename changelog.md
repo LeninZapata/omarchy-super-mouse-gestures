@@ -2,6 +2,10 @@
 
 > What changed, by version (newest first; the last 10 are kept).
 
+## 0.5.4 - 2026-12-26 07:28
+---
+- [fix] `bin/setup-access` only takes away access it can show it gave. The rule now records each device it grants and whether you already had access there before; changing the mouse or `--remove` looks only at those devices (never at every mouse), and keeps an access you had before or that another rule still grants. A rule written by 0.5.3 or older has no such record, so nothing is taken away from it (the script says so)
+
 ## 0.5.3 - 2026-12-25 21:29
 ---
 - [fix] The access rule from `bin/setup-access` now matches one mouse by its name, the port it is plugged into, its vendor and product (and its serial for Bluetooth), not by name alone: a second mouse with the same name in another port is no longer opened, and a device that also types keys never is. When two connected mice share a name, it asks for the device (`--device event4`)
