@@ -1,19 +1,29 @@
 #!/usr/bin/python3 -I
 """Super Mouse Gestures: acceso a UN ratón y a /dev/uinput para quien está en la sesión activa.
 
-  sudo bin/setup-access                   lista los ratones y se elige uno (o varios: 1,3)
-  sudo bin/setup-access --mouse "NOMBRE"  ese ratón (se puede repetir)
-  sudo bin/setup-access --remove          quita la regla y el acceso
-  bin/setup-access --print [--mouse N]    enseña la regla, no escribe nada (sin root)
+  sudo bin/setup-access                     lista los ratones y se elige uno (o varios: 1,3)
+  sudo bin/setup-access --mouse "NOMBRE"    ese ratón, si solo hay uno con ese nombre
+  sudo bin/setup-access --device event4     ese nodo (cuando dos ratones se llaman igual)
+  sudo bin/setup-access --remove            quita la regla y el acceso
+  bin/setup-access --print [...]            enseña la regla, no escribe nada (sin root)
 
 Escribe /etc/udev/rules.d/70-super-mouse-gestures.rules con la etiqueta `uaccess`: systemd-logind
 da al usuario de la sesión activa un ACL sobre esos nodos y sobre nada más. Sustituye al grupo
 `input`, que abre todos los teclados a todos los programas del usuario (reparo del marketplace,
 issue #19514). El 70 importa: `uaccess` se aplica en 73-seat-late.rules, después.
+
+0.5.3 (segundo reparo de #19514): el ratón se identifica por nombre + `phys` (el puerto: es lo mismo
+que guarda settings.devices) + fabricante y modelo, y `uniq` si lo tiene (Bluetooth); dos receptores
+iguales en puertos distintos ya no se abren a la vez. Lo que udev marca como teclado no entra nunca.
+Al cambiar de ratón se quita el ACL de los que dejan de estar, y si el usuario sigue en el grupo
+`input` (lo pedía el README hasta la 0.5.1) se le avisa y se le ofrece salir: nunca sin preguntar,
+porque otros programas pueden usarlo (Super Keyboard Lock, para desbloquear con teclas).
 Los mensajes van en inglés (se leen en la terminal, como los del motor).
 """
 import argparse
+import grp
 import os
+import pwd
 import re
 import subprocess
 import sys
@@ -26,25 +36,74 @@ SELF = os.path.realpath(__file__)
 UINPUT_RULE = 'KERNEL=="uinput", SUBSYSTEM=="misc", OPTIONS+="static_node=uinput", TAG+="uaccess"'
 
 
-def udev_name(name: str) -> str:
-    """El nombre del ratón como patrón de udev. Las comillas, la barra invertida o un salto de línea
+def udev_value(value: str, what: str = "mouse name") -> str:
+    """Un valor como patrón de udev. Las comillas, la barra invertida o un salto de línea
     romperían la regla: se rechazan. Los comodines de udev (* ? [ ] |) valen como «un carácter»."""
-    if not name or len(name) > 128 or any(c in name for c in '"\\\n\r'):
-        raise ValueError(f"cannot use this mouse name in a udev rule: {name!r}")
-    return re.sub(r"[*?\[\]|]", "?", name)
+    if not value or len(value) > 128 or any(c in value for c in '"\\\n\r'):
+        raise ValueError(f"cannot use this {what} in a udev rule: {value!r}")
+    return re.sub(r"[*?\[\]|]", "?", value)
 
 
-def rule_text(names: list) -> str:
+udev_name = udev_value          # nombre de antes; lo usan las pruebas
+
+
+def sysattr(dev, name: str) -> str:
+    """Un atributo del dispositivo de entrada padre (el mismo que ve udev como ATTRS{...})."""
+    try:
+        with open(f"/sys/class/input/{dev.event}/device/{name}", encoding="utf-8", errors="replace") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def udev_props(dev) -> dict:
+    """Las propiedades que udev ya puso al nodo (ID_INPUT_KEYBOARD, …)."""
+    r = subprocess.run(["udevadm", "info", "-q", "property", "-n", dev.path],
+                       capture_output=True, text=True, check=False)
+    return dict(line.split("=", 1) for line in r.stdout.splitlines() if "=" in line)
+
+
+def identity(dev) -> dict:
+    """Lo que hace único a ESE ratón: nombre, puerto (phys), fabricante, modelo y uniq."""
+    return {"name": dev.name, "phys": dev.phys, "uniq": sysattr(dev, "uniq"),
+            "vendor": sysattr(dev, "id/vendor"), "product": sysattr(dev, "id/product"),
+            "event": dev.event}
+
+
+def check_mouse(dev) -> None:
+    """Lo que udev marca como teclado no se abre nunca (la regla lo excluye): mejor decirlo ya."""
+    if udev_props(dev).get("ID_INPUT_KEYBOARD") == "1":
+        raise ValueError(f"{dev.name} ({dev.event}) can also type keys, so it is not opened; "
+                         "pick the mouse itself")
+
+
+def rule_line(ident: dict) -> str:
+    if not ident.get("phys") and not ident.get("uniq"):
+        raise ValueError(f"cannot tell {ident.get('name')!r} apart from other devices "
+                         "(it reports no port and no serial)")
+    parts = ['SUBSYSTEM=="input"', 'KERNEL=="event*"', 'ENV{ID_INPUT_MOUSE}=="1"',
+             'ENV{ID_INPUT_KEYBOARD}!="1"', f'ATTRS{{name}}=="{udev_value(ident["name"])}"']
+    if ident.get("phys"):
+        parts.append(f'ATTRS{{phys}}=="{udev_value(ident["phys"], "port")}"')
+    if ident.get("uniq"):
+        parts.append(f'ATTRS{{uniq}}=="{udev_value(ident["uniq"], "serial")}"')
+    for key, attr in (("vendor", "id/vendor"), ("product", "id/product")):
+        if ident.get(key):
+            parts.append(f'ATTRS{{{attr}}}=="{udev_value(ident[key], key)}"')
+    return ", ".join(parts + ['TAG+="uaccess"'])
+
+
+def rule_text(idents: list) -> str:
     lines = [
         "# Super Mouse Gestures (leninzapata.super-mouse-gestures), written by bin/setup-access.",
         "# The user at the active seat (logind uaccess) gets /dev/uinput and these mice, nothing else.",
+        "# Each mouse is matched by name, port, vendor and product, so a twin in another port is not.",
         f"# Remove with: sudo {SELF} --remove",
         UINPUT_RULE,
     ]
-    for n in names:
-        lines.append(f'# mouse: {n}')
-        lines.append(f'SUBSYSTEM=="input", KERNEL=="event*", ENV{{ID_INPUT_MOUSE}}=="1", '
-                     f'ATTRS{{name}}=="{udev_name(n)}", TAG+="uaccess"')
+    for ident in idents:
+        lines.append(f'# mouse: {ident["name"]}')
+        lines.append(rule_line(ident))
     return "\n".join(lines) + "\n"
 
 
@@ -57,12 +116,40 @@ def names_in_file(path: str) -> list:
         return []
 
 
+def label(dev) -> str:
+    return f"{dev.name}  [{dev.event}, {dev.phys or 'no port'}]"
+
+
+def by_names(mice: list, names: list) -> list:
+    out = []
+    for n in names:
+        same = [d for d in mice if d.name == n]
+        if not same:
+            raise ValueError(f"{n!r} is not connected now (connect it, or see the list with no options)")
+        if len(same) > 1:
+            listed = "\n".join("  --device " + d.event + "    " + label(d) for d in same)
+            raise ValueError(f"{len(same)} mice are called {n!r}; pick one by its device:\n{listed}")
+        out.append(same[0])
+    return out
+
+
+def by_events(mice: list, events: list) -> list:
+    out = []
+    for e in events:
+        e = os.path.basename(e)
+        dev = next((d for d in mice if d.event == e), None)
+        if dev is None:
+            raise ValueError(f"{e} is not a connected mouse (see the list with no options)")
+        out.append(dev)
+    return out
+
+
 def pick_interactively(mice: list) -> list:
     if not mice:
         sys.exit("No mouse found (only real mice with a right button are listed).")
     print("Mice connected now:")
     for i, d in enumerate(mice, 1):
-        print(f"  {i}) {d.name}")
+        print(f"  {i}) {label(d)}")
     answer = input("Which one gets gestures? Number (several: 1,3): ").strip()
     try:
         chosen = [mice[int(x) - 1] for x in answer.split(",") if x.strip()]
@@ -70,45 +157,81 @@ def pick_interactively(mice: list) -> list:
         sys.exit("Nothing written: not a number from the list.")
     if not chosen:
         sys.exit("Nothing written.")
-    return list(dict.fromkeys(d.name for d in chosen))
+    return list({d.event: d for d in chosen}.values())
 
 
 def run(*argv) -> None:
     subprocess.run(argv, check=False)
 
 
-def retrigger(names: list) -> None:
-    """Que udev vuelva a pasar por /dev/uinput y por esos ratones: así logind pone (o deja de poner)
-    el ACL ya, sin desenchufar nada ni reiniciar."""
+def retrigger(devs: list) -> None:
+    """Que udev vuelva a pasar por /dev/uinput y por esos ratones: así logind pone el ACL ya,
+    sin desenchufar nada ni reiniciar."""
     run("udevadm", "control", "--reload-rules")
     run("udevadm", "trigger", "--action=change", "--subsystem-match=misc", "--sysname-match=uinput")
-    for d in devices.physical_mice():
-        if d.name in names:
-            run("udevadm", "trigger", "--action=change", "/sys/class/input/" + d.event)
+    for d in devs:
+        run("udevadm", "trigger", "--action=change", "/sys/class/input/" + d.event)
     run("udevadm", "settle", "--timeout=5")
 
 
-def drop_user_acl(names: list) -> None:
-    """Al quitar la regla, el ACL ya puesto seguiría hasta reiniciar: se borra el del usuario de sudo."""
+def sudo_uid() -> str:
     uid = os.environ.get("SUDO_UID", "")
-    if not uid.isdigit() or uid == "0":
+    return uid if uid.isdigit() and uid != "0" else ""
+
+
+def drop_acl(paths: list) -> None:
+    """El ACL que logind ya puso sigue hasta reiniciar aunque la regla cambie: se borra el del
+    usuario de sudo en lo que ya no le toca."""
+    uid = sudo_uid()
+    if not uid:
         return
-    paths = ["/dev/uinput"] + [d.path for d in devices.physical_mice() if d.name in names]
     for p in paths:
         run("setfacl", "-x", f"u:{uid}", p)
+
+
+def input_group_notice(leave: bool, ask: bool) -> None:
+    """Hasta la 0.5.1 el README pedía el grupo `input`: si sigue ahí, el acceso a todo sigue."""
+    user = os.environ.get("SUDO_USER", "")
+    if not user or user == "root":
+        return
+    try:
+        group = grp.getgrnam("input")
+        primary = pwd.getpwnam(user).pw_gid
+    except KeyError:
+        return
+    if user not in group.gr_mem and primary != group.gr_gid:
+        return
+    cmd = ["gpasswd", "-d", user, "input"]
+    print(f"\n{user} is also in the 'input' group, which lets every program they run read every keyboard "
+          "and mouse. Super Mouse Gestures does not need it any more. Other tools may (for example "
+          "Super Keyboard Lock, to unlock with keys).")
+    if primary == group.gr_gid:
+        print("It is their primary group, so it is not changed here.")
+        return
+    if not leave and ask:
+        leave = input("Leave the 'input' group now? [y/N]: ").strip().lower() in ("y", "yes")
+    if leave:
+        run(*cmd)
+        print("Done. It takes effect at the next login.")
+    else:
+        print(f"Kept. To leave it later: sudo {' '.join(cmd)}   (takes effect at the next login)")
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Give the user at the active seat access to one mouse and "
                                              "/dev/uinput for Super Mouse Gestures (udev uaccess).")
     ap.add_argument("--mouse", action="append", default=[], help="mouse name, as listed (repeatable)")
+    ap.add_argument("--device", action="append", default=[], help="mouse device, e.g. event4 (repeatable)")
     ap.add_argument("--remove", action="store_true", help="remove the rule and the access it gave")
+    ap.add_argument("--leave-input-group", action="store_true",
+                    help="also leave the 'input' group (older versions asked for it)")
     ap.add_argument("--print", action="store_true", help="print the rule; write nothing")
     ap.add_argument("--rules-file", default=RULES_FILE, help=argparse.SUPPRESS)   # pruebas
     args = ap.parse_args(argv)
+    root = os.geteuid() == 0
 
     if args.remove:
-        if os.geteuid() != 0 and not args.print:
+        if not root and not args.print:
             sys.exit(f"Run it with sudo: sudo {SELF} --remove")
         names = names_in_file(args.rules_file)
         if args.print:
@@ -119,30 +242,43 @@ def main(argv=None) -> int:
         except FileNotFoundError:
             print("No rule to remove.")
             return 0
-        retrigger(names)
-        drop_user_acl(names)
+        mice = devices.physical_mice()
+        retrigger(mice)
+        drop_acl(["/dev/uinput"] + [d.path for d in mice])
         print(f"Removed {args.rules_file}. Super Mouse Gestures can no longer read "
               f"{', '.join(names) or 'any mouse'} or create its virtual mouse.")
+        input_group_notice(args.leave_input_group, ask=False)
         return 0
 
+    if not root and not args.print:
+        sys.exit(f"Run it with sudo: sudo {SELF}   (or add --print to see the rule first)")
+    mice = devices.physical_mice()
     try:
-        names = list(dict.fromkeys(args.mouse)) or pick_interactively(devices.physical_mice())
-        text = rule_text(names)
+        if args.mouse or args.device:
+            chosen = by_names(mice, list(dict.fromkeys(args.mouse))) + by_events(mice, args.device)
+            chosen = list({d.event: d for d in chosen}.values())
+        else:
+            chosen = pick_interactively(mice)
+        for d in chosen:
+            check_mouse(d)
+        text = rule_text([identity(d) for d in chosen])
     except ValueError as e:
         sys.exit(str(e))
     if args.print:
         print(text, end="")
         return 0
-    if os.geteuid() != 0:
-        sys.exit(f"Run it with sudo: sudo {SELF}   (or add --print to see the rule first)")
     tmp = args.rules_file + ".tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(text)
     os.replace(tmp, args.rules_file)
-    retrigger(names)
-    print(f"Wrote {args.rules_file}: you can use {', '.join(names)} and the virtual mouse, "
-          "nothing else. Now open Settings → General → Detect, move that mouse, and turn gestures on.")
+    # Al cambiar de ratón, el de antes no debe seguir abierto: fuera el ACL de todo ratón no elegido.
+    others = [d for d in mice if d.event not in {c.event for c in chosen}]
+    retrigger(chosen + others)
+    drop_acl([d.path for d in others])
+    print(f"Wrote {args.rules_file}: you can use {', '.join(label(d) for d in chosen)} and the virtual "
+          "mouse, nothing else. Now open Settings → General → Detect, move that mouse, and turn gestures on.")
+    input_group_notice(args.leave_input_group, ask=sys.stdin.isatty())
     return 0
 
 

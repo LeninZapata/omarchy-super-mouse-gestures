@@ -6,7 +6,7 @@ Hold the right mouse button, draw a gesture anywhere on the desktop and let go: 
 that gesture runs. A gesture can belong to one app (Chrome, your terminal) or work everywhere, and
 the app under the pointer wins. A plain right click, without moving, still opens the app's menu.
 
-**Status: v0.5.2.** Gestures in four directions and four diagonals, global and per-app rules,
+**Status: v0.5.3.** Gestures in four directions and four diagonals, global and per-app rules,
 system actions or keyboard shortcuts sent to the window under the pointer, a settings window to
 record gestures by drawing them, keys or a trail on screen while you draw, apps where the right
 button is left alone, and an emergency shortcut that turns everything off.
@@ -83,7 +83,8 @@ nothing, it turns red and nothing runs.
   before taking the mouse.
 - **One mouse and `/dev/uinput`, nothing else.** Reading the mouse and creating the virtual one
   need access that you give once with `bin/setup-access`: a udev rule that tags `/dev/uinput` and
-  the mouse you pick for the user at the active seat (`uaccess`), no group and no other device;
+  the one mouse you pick (by name and port) for the user at the active seat (`uaccess`), no group
+  and no other device;
   see [Requirements](#requirements). The plugin reads only mouse events from the
   mouse you chose; it never reads a keyboard.
 - **Hyprland.** Asks Hyprland's socket for the pointer position and the windows on screen (to
@@ -141,17 +142,30 @@ rm -rf ~/.config/omarchy/super-mouse-gestures ~/.local/state/omarchy/super-mouse
   asks which one gets gestures and writes `/etc/udev/rules.d/70-super-mouse-gestures.rules`. The
   rule adds the `uaccess` tag to `/dev/uinput` and to that mouse only, so systemd-logind gives the
   user at the active seat access to those two device nodes and to nothing else: no group, no
-  keyboard. Read it first with `--print`:
+  keyboard. The mouse is matched by its name, the port it is plugged into, its vendor and product
+  (and its serial, for Bluetooth), so a second mouse with the same name in another port is not
+  opened, and a device that also types keys never is. Read it first with `--print`:
 
   ```bash
-  ~/.config/omarchy/plugins/leninzapata.super-mouse-gestures/bin/setup-access --print                 # show the rule, write nothing
+  ~/.config/omarchy/plugins/leninzapata.super-mouse-gestures/bin/setup-access --print                 # pick, show the rule, write nothing
   sudo ~/.config/omarchy/plugins/leninzapata.super-mouse-gestures/bin/setup-access                    # pick the mouse, write the rule
-  sudo ~/.config/omarchy/plugins/leninzapata.super-mouse-gestures/bin/setup-access --mouse "NAME"     # or name it (repeat for more than one)
+  sudo ~/.config/omarchy/plugins/leninzapata.super-mouse-gestures/bin/setup-access --device event4    # or name the device (repeat for more than one)
   ```
 
-  Run it again to change the mouse. Without that access, **Detect** says so and shows the command,
-  gestures cannot start, and the mouse keeps working as usual. Being in the `input` group also
-  works, but it opens every keyboard and mouse to every program you run, so it is not needed.
+  `--mouse "NAME"` also works when only one connected mouse has that name. Run it again to change
+  the mouse: the one you leave loses its access at once. If you plug the mouse into another port,
+  run it again too. Without that access, **Detect** says so and shows the command, gestures cannot
+  start, and the mouse keeps working as usual.
+
+- **Upgrading from 0.5.1 or earlier.** Those versions asked you to join the `input` group, which
+  opens every keyboard and mouse to every program you run. Gestures do not need it any more, and
+  `bin/setup-access` tells you if you are still in it and asks before taking you out (or pass
+  `--leave-input-group`). Other tools may still rely on it, so check before you leave. To do it by
+  hand (it takes effect at the next login):
+
+  ```bash
+  sudo gpasswd -d "$USER" input
+  ```
 
 ## Data
 

@@ -2,6 +2,12 @@
 
 > What changed, by version (newest first; the last 10 are kept).
 
+## 0.5.3 - 2026-12-25 21:29
+---
+- [fix] The access rule from `bin/setup-access` now matches one mouse by its name, the port it is plugged into, its vendor and product (and its serial for Bluetooth), not by name alone: a second mouse with the same name in another port is no longer opened, and a device that also types keys never is. When two connected mice share a name, it asks for the device (`--device event4`)
+- [fix] Running `bin/setup-access` again with another mouse takes the access away from the one you leave right away, instead of at the next reboot
+- [update] If you are still in the `input` group from an older version, `bin/setup-access` says so and asks before taking you out (`--leave-input-group` does it without asking). The README explains how to leave it by hand
+
 ## 0.5.2 - 2026-12-24 13:05
 ---
 - [update] Access to the mouse no longer needs the `input` group, which opens every keyboard and mouse to every program you run. `bin/setup-access` (run once with sudo) writes a udev rule that gives the user at the active seat access to the chosen mouse and to `/dev/uinput` only (`uaccess`); `--print` shows it first and `--remove` takes it away
