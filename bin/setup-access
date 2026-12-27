@@ -28,6 +28,12 @@ Una regla de la 0.5.2/0.5.3 no trae ese registro: entonces no se quita nada (se 
 recibieron el ACL, y no se suponen: se comparan los del nodo antes y después de poner la regla (logind
 se lo da a quien está en la sesión activa, que puede no ser quien ejecutó sudo). Al quitar se usan esos
 UID, nunca el de quien ejecuta ahora. Un registro sin UID (0.5.4) no demuestra nada: se deja todo.
+
+0.5.6 (quinto reparo): no todo lo que aparece entre las dos lecturas es nuestro (otra regla, un
+`setfacl` o otra sesión pueden cambiar el ACL en ese momento). Solo se apunta el cambio exacto que hace
+logind: UNA entrada nueva para el usuario de la sesión activa del puesto del nodo (loginctl), más la
+máscara que conlleva, y nada más. Cualquier otro cambio en el nodo, o un nodo que otra regla ya marcaba
+`uaccess` antes, no se apunta: ese acceso no se quitará nunca desde aquí (se dice).
 Los mensajes van en inglés (se leen en la terminal, como los del motor).
 """
 import argparse
@@ -237,20 +243,63 @@ def retrigger(devs: list) -> None:
     run("udevadm", "settle", "--timeout=5")
 
 
-def acl_uids(path: str):
-    """Los UID con una entrada ACL propia en ese nodo; None si no se puede saber."""
+def acl_entries(path: str):
+    """Las entradas del ACL del nodo (`user:1000:rw-`, `mask::rw-`…, sin los comentarios de getfacl);
+    None si no se puede saber."""
     try:
         r = subprocess.run(["getfacl", "-c", "-n", "-p", path], capture_output=True, text=True, check=False)
     except OSError:
         return None
     if r.returncode != 0:
         return None
-    return {int(m.group(1)) for m in re.finditer(r"^user:(\d+):", r.stdout, re.MULTILINE)}
+    return frozenset(e for e in (line.split("#", 1)[0].strip() for line in r.stdout.splitlines()) if e)
 
 
-def new_uids(before, after) -> set:
-    """Quién ganó acceso al poner la regla. Si falta una de las dos lecturas, nadie consta."""
-    return set() if before is None or after is None else after - before
+def uids_in(entries) -> set:
+    return {int(m.group(1)) for e in entries if (m := re.match(r"user:(\d+):", e))}
+
+
+def acl_uids(path: str):
+    """Los UID con una entrada ACL propia en ese nodo; None si no se puede saber."""
+    entries = acl_entries(path)
+    return None if entries is None else uids_in(entries)
+
+
+def seat_of(path: str) -> str:
+    """El puesto de logind del nodo (ID_SEAT; sin él, seat0, como hace logind)."""
+    try:
+        r = subprocess.run(["udevadm", "info", "-q", "property", "-n", path],
+                           capture_output=True, text=True, check=False)
+    except OSError:
+        return "seat0"
+    seat = next((line.split("=", 1)[1] for line in r.stdout.splitlines() if line.startswith("ID_SEAT=")), "")
+    return seat or "seat0"
+
+
+def active_uid(seat: str):
+    """El UID de la sesión activa de ese puesto, el único al que logind da el ACL; None si no hay."""
+    def ask(*argv):
+        return subprocess.run(["loginctl", *argv, "--value"], capture_output=True, text=True,
+                              check=False).stdout.strip()
+    try:
+        session = ask("show-seat", seat, "-p", "ActiveSession")
+        user = ask("show-session", session, "-p", "User") if session else ""
+    except OSError:
+        return None
+    return int(user) if user.isdigit() and int(user) > 0 else None
+
+
+def seat_grant(before, after, uid) -> set:
+    """Lo que la regla dio en un nodo: {uid} solo si el ACL cambió EXACTAMENTE como lo cambia logind
+    (una entrada nueva para el usuario activo, y la máscara); cualquier otro cambio = nada consta."""
+    if before is None or after is None or uid is None:
+        return set()
+    added, gone = after - before, before - after
+    mine = {e for e in added if e.startswith(f"user:{uid}:")}
+    rest = (added - mine) | gone
+    if len(mine) != 1 or uid in uids_in(before) or any(not e.startswith("mask::") for e in rest):
+        return set()
+    return {uid}
 
 
 def still_tagged(path: str) -> bool:
@@ -280,6 +329,13 @@ def revoke_ours(items: list) -> list:
         if now is None or now:
             kept.append((path, now))
     return kept
+
+
+def explain_unrecorded(paths: list) -> None:
+    for path in paths:
+        print(f"Access to {path} changed while the rule was applied, but not only in the way logind gives it "
+              "to the active user (or another rule already granted it), so it is not recorded as given by "
+              "this script and will never be taken away by it.")
 
 
 def explain_kept(kept: list, unproven: bool) -> None:
@@ -395,24 +451,38 @@ def main(argv=None) -> int:
         return 0
     # Primero sin los permisos nuevos y, tras verlos aparecer, con ellos: si algo se corta en medio, el
     # registro se queda corto (no se quitará algo nuestro), nunca de más.
-    before = {p: acl_uids(p) for p in ["/dev/uinput", *(d.path for d in chosen)]}
+    paths = ["/dev/uinput", *(d.path for d in chosen)]
+    before = {p: acl_entries(p) for p in paths}
+    # Un nodo que ya marcaba `uaccess` otra regla (no la nuestra anterior, que lo apuntó) ya tenía el ACL
+    # de logind: lo que cambie ahí no viene de nosotros.
+    recorded = ({"/dev/uinput"} if old_uinput is not None else set()) | {
+        d.path for ident, d in zip(idents, chosen) if any(same_device(ident, r) for r in old_devs)}
+    foreign = {p for p in paths if p not in recorded and still_tagged(p)}
     # Quien ya no tiene la entrada dejó de tener lo nuestro: si la recupera por otro lado, no es nuestra.
-    uinput_granted &= before["/dev/uinput"] or set()
+    uinput_granted &= uids_in(before["/dev/uinput"] or ())
     for d in chosen:
-        granted[d.event] &= before[d.path] or set()
+        granted[d.event] &= uids_in(before[d.path] or ())
     write_rule(args.rules_file, rule_text(idents, granted, uinput_granted))
     # Al cambiar de ratón, el que marcaba nuestra regla anterior pierde el ACL que le dimos (y nada más).
     chosen_events = {c.event for c in chosen}
     left = [(d, r) for d in mice if d.event not in chosen_events
             for r in old_devs if same_device(identity(d), r)]
     retrigger(chosen + [d for d, _ in left])
-    uinput_granted |= new_uids(before["/dev/uinput"], acl_uids("/dev/uinput"))
-    for d in chosen:
-        granted[d.event] |= new_uids(before[d.path], acl_uids(d.path))
+    unrecorded = []
+    for p in paths:
+        after = acl_entries(p)
+        gained = set() if p in foreign else seat_grant(before[p], after, active_uid(seat_of(p)))
+        if not gained and after != before[p]:
+            unrecorded.append(p)
+        if p == "/dev/uinput":
+            uinput_granted |= gained
+        else:
+            granted[next(d.event for d in chosen if d.path == p)] |= gained
     write_rule(args.rules_file, rule_text(idents, granted, uinput_granted))
     kept = revoke_ours([(d.path, granted_uids(r)) for d, r in left])
     print(f"Wrote {args.rules_file}: you can use {', '.join(label(d) for d in chosen)} and the virtual "
           "mouse, nothing else. Now open Settings → General → Detect, move that mouse, and turn gestures on.")
+    explain_unrecorded(unrecorded)
     explain_kept(kept, legacy)
     input_group_notice(args.leave_input_group, ask=sys.stdin.isatty())
     return 0

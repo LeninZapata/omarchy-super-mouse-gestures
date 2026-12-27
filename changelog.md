@@ -2,6 +2,10 @@
 
 > What changed, by version (newest first; the last 10 are kept).
 
+## 0.5.6 - 2026-12-26 21:56
+---
+- [fix] `bin/setup-access` no longer counts every access that appears while the rule is applied as its own. It records a user only when the device's access changed exactly the way logind changes it for the user at the active seat (asked with `loginctl`): one new entry for that user, and nothing else. If anything else changed at that moment, or another rule already granted that device, nothing is recorded for it, the script says so, and that access is never taken away by it
+
 ## 0.5.5 - 2026-12-26 10:06
 ---
 - [fix] `bin/setup-access` now records which user received access to each device, by user id, and takes away only that user's access, whoever runs it. On a shared computer, an administrator who changes the mouse or runs `--remove` keeps their own access, and the user who had received it loses it. The user is not assumed: the script compares who has access before and after the rule is applied
@@ -66,12 +70,3 @@
 - [new] A rule with `"enabled": false` stays in `gestures.json` but is ignored
 - [update] A mouse that is unplugged no longer turns gestures off: they resume on their own when it is plugged back in, with a notification each way
 - [fix] The window lookup when a gesture starts waits up to 1 s and retries once, so a gesture right after minimizing still finds the window under the cursor
-
-## 0.1.0 - 2026-12-20 15:00
----
-- [new] Hold the right mouse button, draw a gesture anywhere on the desktop and release to run an action. Gestures are sequences of directions (↑ ↓ ← →, e.g. ↓→), so a short stroke and a long one are the same gesture
-- [new] A plain right click still opens the app's menu, exactly once; small movements count as a click, never as a gesture
-- [new] Rules in `~/.config/omarchy/super-mouse-gestures/gestures.json`, reloaded on change: a rule for the app under the cursor wins over a global one with the same gesture. Actions are built-ins (minimize the window, previous/next workspace) or your own commands, run without a shell
-- [new] While you draw, the gesture shows as arrow keys next to the cursor with the action it will run; they turn red when no rule matches
-- [new] Bar icon to turn gestures on and off, and SUPER+CTRL+ALT+G to turn them off at once. If the engine stops, the mouse is released as it was and gestures stay off until turned on again
-- [new] Only the chosen mouse is captured (by name and USB port); every other button, the wheel and the pointer pass through untouched

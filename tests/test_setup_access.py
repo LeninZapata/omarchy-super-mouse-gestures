@@ -123,14 +123,23 @@ class ChoiceTest(unittest.TestCase):
 
 class WriteTest(unittest.TestCase):
     """main() como si fuera root, con los ratones falsos y sin ejecutar udevadm/setfacl/gpasswd.
-    Solo se quita un ACL que la regla anterior apuntó como suyo (0.5.4, tercer reparo de #19514)."""
+    Solo se quita un ACL que la regla anterior apuntó como suyo (0.5.4) y de su UID (0.5.5), y solo se apunta
+    el cambio exacto de logind al usuario activo (0.5.6, quinto reparo de #19514)."""
 
-    def run_main(self, *args, old=None, acl=None, seat=(1000,), tagged=(), env=None):
+    def run_main(self, *args, old=None, acl=None, seat=(1000,), active=None, during=None, tagged=(), env=None):
         """old = texto de la regla que ya había; acl = {ruta: UIDs con entrada ACL}, se modifica como lo
         haría el sistema; seat = UIDs a los que logind da acceso al recargar udev (quien está en la sesión
-        activa, no quien ejecuta sudo); tagged = rutas que otra regla sigue marcando `uaccess`."""
+        activa, no quien ejecuta sudo); active = lo que dice loginctl (por defecto, el primero de seat);
+        during = {ruta: UIDs} que algo AJENO da en ese mismo momento (otra regla, un setfacl);
+        tagged = rutas que otra regla marca `uaccess` (antes y después)."""
         acl = {} if acl is None else acl
+        active = (seat[0] if seat else None) if active is None else active
         revoked = []
+
+        def entries(path):
+            uids = acl.get(path, set())
+            base = {"user::rw-", "group::rw-", "other::---"} | {f"user:{u}:rw-" for u in uids}
+            return frozenset(base | ({"mask::rw-"} if uids else set()))
 
         def run(*a):
             if a[:2] == ("setfacl", "-x"):
@@ -138,24 +147,29 @@ class WriteTest(unittest.TestCase):
                 revoked.append((a[3], uid))
                 acl.get(a[3], set()).discard(uid)
 
+        def ours():
+            if not os.path.exists(target):
+                return set()
+            with open(target) as f:
+                text = f.read()
+            nodes = {"/dev/uinput"} if "uinput" in text else set()
+            return nodes | {d.path for d in MICE if f'ATTRS{{phys}}=="{d.phys}"' in text}
+
         def retrigger(devs):
-            text = ""
-            if os.path.exists(target):
-                with open(target) as f:
-                    text = f.read()
-            if "uinput" in text:
-                acl.setdefault("/dev/uinput", set()).update(seat)
-            for d in MICE:
-                if f'ATTRS{{phys}}=="{d.phys}"' in text:
-                    acl.setdefault(d.path, set()).update(seat)
+            for path in ours():
+                acl.setdefault(path, set()).update(seat)
+            for path, uids in (during or {}).items():
+                acl.setdefault(path, set()).update(uids)
 
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.object(sa.os, "geteuid", return_value=0), \
                 mock.patch.object(sa.devices, "physical_mice", return_value=MICE), \
                 mock.patch.object(sa, "udev_props", return_value={}), \
                 mock.patch.object(sa, "sysattr", return_value=""), \
-                mock.patch.object(sa, "acl_uids", side_effect=lambda p: set(acl.get(p, ()))), \
-                mock.patch.object(sa, "still_tagged", side_effect=lambda p: p in tagged), \
+                mock.patch.object(sa, "acl_entries", side_effect=entries), \
+                mock.patch.object(sa, "seat_of", return_value="seat0"), \
+                mock.patch.object(sa, "active_uid", return_value=active), \
+                mock.patch.object(sa, "still_tagged", side_effect=lambda p: p in tagged or p in ours()), \
                 mock.patch.object(sa, "run", side_effect=run), \
                 mock.patch.object(sa, "retrigger", side_effect=retrigger), \
                 mock.patch.object(sa, "input_group_notice"), \
@@ -286,6 +300,29 @@ class WriteTest(unittest.TestCase):
         self.assertEqual(revoked, [])
         self.assertIn("did not record which user", out)
 
+    def test_an_acl_added_by_something_else_during_the_reload_is_not_claimed(self):
+        """El caso del quinto reparo: mientras udev recarga, otro da acceso a 1001 en el mismo ratón."""
+        acl = {}
+        _, old, _, out = self.run_main("--device", "event4", acl=acl, during={EV4: {1001}})
+        self.assertEqual(self.records(old), ([[]], [1000]))
+        self.assertIn(f"Access to {EV4} changed while the rule was applied", out)
+        _, _, revoked, _ = self.run_main("--remove", old=old, acl=acl)
+        self.assertEqual(revoked, [("/dev/uinput", 1000)])
+        self.assertEqual(acl[EV4], {1000, 1001})
+
+    def test_only_the_active_session_user_is_claimed(self):
+        _, text, _, _ = self.run_main("--device", "event4", seat=(1000,), active=1001)
+        self.assertEqual(self.records(text), ([[]], []))
+        _, text, _, _ = self.run_main("--device", "event4", seat=(1000,), active=0)
+        self.assertEqual(self.records(text), ([[]], []))
+
+    def test_a_node_another_rule_already_granted_is_not_claimed(self):
+        acl = {}
+        _, old, _, _ = self.run_main("--device", "event4", acl=acl, tagged={EV4})
+        self.assertEqual(self.records(old), ([[]], [1000]))
+        _, _, revoked, _ = self.run_main("--remove", old=old, acl=acl)
+        self.assertEqual(revoked, [("/dev/uinput", 1000)])
+
     def test_a_uid_list_that_is_not_one_counts_as_unknown(self):
         for bad in (None, "1000", ["1000"], [True], [0], [-1], [1000, None]):
             self.assertIsNone(sa.granted_uids({"granted_uids": bad}), bad)
@@ -322,11 +359,41 @@ class AclProbeTest(unittest.TestCase):
             self.assertIsNone(sa.acl_uids(EV4))
         with mock.patch.object(sa.subprocess, "run", side_effect=OSError):
             self.assertIsNone(sa.acl_uids(EV4))
-        self.assertEqual(sa.new_uids(None, {1000}), set())
-        self.assertEqual(sa.new_uids(set(), None), set())
+        self.assertEqual(sa.seat_grant(None, frozenset({"user:1000:rw-"}), 1000), set())
+        self.assertEqual(sa.seat_grant(frozenset(), None, 1000), set())
         with mock.patch.object(sa, "acl_uids", return_value=None), mock.patch.object(sa, "run") as run:
             self.assertEqual(sa.revoke_ours([(EV4, {1000})]), [(EV4, None)])
             run.assert_not_called()
+
+    def test_only_the_exact_logind_change_counts_as_a_grant(self):
+        base = frozenset({"user::rw-", "group::rw-", "other::---"})
+        grant = base | {"user:1000:rw-", "mask::rw-"}
+        self.assertEqual(sa.seat_grant(base, grant, 1000), {1000})
+        self.assertEqual(sa.seat_grant(base | {"user:7:r--", "mask::r--"},
+                                       base | {"user:7:r--", "user:1000:rw-", "mask::rw-"}, 1000), {1000})
+        for after in (grant | {"user:1001:rw-"},              # otro UID a la vez
+                      grant | {"group:5:rw-"},                # otra entrada a la vez
+                      base | {"user:1001:rw-", "mask::rw-"}):  # solo otro UID
+            self.assertEqual(sa.seat_grant(base, after, 1000), set(), after)
+        self.assertEqual(sa.seat_grant(base | {"user:1000:r--", "mask::r--"}, grant, 1000), set())
+        self.assertEqual(sa.seat_grant(base, base - {"other::---"} | {"user:1000:rw-"}, 1000), set())
+        self.assertEqual(sa.seat_grant(base, grant, None), set())
+
+    def test_the_active_uid_comes_from_loginctl(self):
+        answers = {"show-seat": "3\n", "show-session": "1000\n"}
+        fake = lambda argv, **kw: types.SimpleNamespace(returncode=0, stdout=answers[argv[1]])
+        with mock.patch.object(sa.subprocess, "run", side_effect=fake):
+            self.assertEqual(sa.active_uid("seat0"), 1000)
+        for seat_out, user_out in (("", "1000"), ("3", ""), ("3", "0"), ("3", "x")):
+            answers = {"show-seat": seat_out, "show-session": user_out}
+            with mock.patch.object(sa.subprocess, "run", side_effect=fake):
+                self.assertIsNone(sa.active_uid("seat0"), (seat_out, user_out))
+        with mock.patch.object(sa.subprocess, "run", side_effect=OSError):
+            self.assertIsNone(sa.active_uid("seat0"))
+        with self.fake(out="DEVNAME=/dev/uinput\nID_SEAT=seat1\n"):
+            self.assertEqual(sa.seat_of("/dev/uinput"), "seat1")
+        with self.fake(out="DEVNAME=/dev/uinput\n"):
+            self.assertEqual(sa.seat_of("/dev/uinput"), "seat0")
 
     def test_still_tagged_reads_current_tags(self):
         with self.fake(out="DEVNAME=/dev/uinput\nCURRENT_TAGS=:seat:uaccess:\n"):
