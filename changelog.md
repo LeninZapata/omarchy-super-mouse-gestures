@@ -2,6 +2,10 @@
 
 > What changed, by version (newest first; the last 10 are kept).
 
+## 0.5.7 - 2026-12-26 22:12
+---
+- [fix] A rule written by 0.5.5 is no longer trusted when you change the mouse or run `--remove`: 0.5.5 could record, as its own, an access that something else gave while the rule was applied. Records now say how they were proven, and one without that mark is treated like a 0.5.4 rule: it is not carried over and nothing is taken away for it (the script says so); what it gave ends at the next reboot
+
 ## 0.5.6 - 2026-12-26 21:56
 ---
 - [fix] `bin/setup-access` no longer counts every access that appears while the rule is applied as its own. It records a user only when the device's access changed exactly the way logind changes it for the user at the active seat (asked with `loginctl`): one new entry for that user, and nothing else. If anything else changed at that moment, or another rule already granted that device, nothing is recorded for it, the script says so, and that access is never taken away by it
@@ -59,14 +63,3 @@
 - [new] Diagonal strokes ↗ ↖ ↘ ↙ (written `9 7 3 1` in `gestures.json`, as on a numeric keypad), on by default and switchable in General. The rounded corner of an L still reads as two straight strokes
 - [new] Choose the mouse by moving it (Detect), pick the apps where the right button is left alone from the open windows, and capture the emergency shortcut by pressing it. A shortcut Hyprland already uses for something else is refused and the previous one stays
 - [fix] Detecting the mouse no longer fails when a mouse is unplugged while it listens
-
-## 0.2.0 - 2026-12-20 15:56
----
-- [new] Rules can send a keyboard shortcut to the window under the cursor, e.g. `{"shortcut": "CTRL + W"}`, so browser gestures (close, new or restore a tab, reload, previous and next tab) work without a browser extension. The focus stays where it was
-- [new] The gesture can be drawn on screen as a line that follows the cursor, with an arrow at its tip pointing along the last stroke. `hudStyle` chooses what shows while drawing: `none`, `keys`, `trail` or `both`
-- [new] Press Escape while holding the right button to drop the gesture: no click and no action. Escape is only taken while a gesture is being drawn
-- [new] Right-click the bar icon for a menu: turn gestures on or off, choose what shows while drawing, set the key size, and open `gestures.json` or the engine log
-- [new] `passthroughApps` in the settings: on those windows the right button goes straight through (games, apps that drag with it)
-- [new] A rule with `"enabled": false` stays in `gestures.json` but is ignored
-- [update] A mouse that is unplugged no longer turns gestures off: they resume on their own when it is plugged back in, with a notification each way
-- [fix] The window lookup when a gesture starts waits up to 1 s and retries once, so a gesture right after minimizing still finds the window under the cursor

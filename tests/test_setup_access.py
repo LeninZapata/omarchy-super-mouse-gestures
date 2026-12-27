@@ -3,6 +3,7 @@ import contextlib
 import importlib.machinery
 import importlib.util
 import io
+import json
 import os
 import re
 import shutil
@@ -194,9 +195,21 @@ class WriteTest(unittest.TestCase):
             devs, uinput = sa.granted_in_file(path)
         return [d.get("granted_uids") for d in devs], uinput and uinput.get("granted_uids")
 
+    def v055(self, text):
+        """La misma regla como la escribía la 0.5.5: con UID, sin la marca `proof`."""
+        out = []
+        for line in text.splitlines():
+            if line.startswith(("# smg-device: ", "# smg-uinput: ")):
+                head, data = line.split(": ", 1)
+                data = json.loads(data)
+                data.pop("proof", None)
+                line = head + ": " + json.dumps(data, sort_keys=True)
+            out.append(line)
+        return "\n".join(out) + "\n"
+
     def v054(self, text, pre="false"):
-        """La misma regla como la escribía la 0.5.4: sin UID, con `preexisting_acl`."""
-        return re.sub(r'"granted_uids": \[[^\]]*\]', f'"preexisting_acl": {pre}', text)
+        """La misma regla como la escribía la 0.5.4: sin UID ni `proof`, con `preexisting_acl`."""
+        return re.sub(r'"granted_uids": \[[^\]]*\]', f'"preexisting_acl": {pre}', self.v055(text))
 
     def test_only_the_chosen_twin_is_in_the_rule(self):
         rc, text, _, _ = self.run_main("--device", "event4")
@@ -292,6 +305,33 @@ class WriteTest(unittest.TestCase):
         self.assertEqual((self.records(text), revoked), (([[]], []), []))
         self.assertIn("did not record which user", out)
 
+    def test_a_rule_from_0_5_5_is_not_trusted(self):
+        """El caso del sexto reparo: la 0.5.5 pudo apuntar como suyo un ACL ajeno (aquí 1001, que entró
+        durante la recarga); sin la marca `proof` ese registro no quita nada ni se hereda."""
+        for args in (["--device", "event9"], ["--remove"]):
+            acl = {EV4: {1001}}
+            old = self.v055(self.run_main("--device", "event4", acl=acl)[1])
+            old = old.replace('"granted_uids": [1000]', '"granted_uids": [1000, 1001]')
+            self.assertNotIn("proof", old)
+            _, _, revoked, out = self.run_main(*args, old=old, acl=acl)
+            self.assertEqual(revoked, [])
+            self.assertEqual(acl[EV4], {1000, 1001})
+            self.assertIn("did not record which user", out)
+
+    def test_rewriting_a_0_5_5_rule_does_not_carry_its_uids(self):
+        acl = {}
+        old = self.v055(self.run_main("--device", "event4", acl=acl)[1])
+        _, text, revoked, _ = self.run_main("--device", "event4", old=old, acl=acl)
+        self.assertEqual((self.records(text), revoked), (([[]], []), []))
+        self.assertIn('"proof": "logind-exact"', text)
+
+    def test_every_record_says_how_it_was_proven(self):
+        _, text, _, _ = self.run_main("--device", "event4")
+        recs = [l for l in text.splitlines() if l.startswith("# smg-")]
+        self.assertEqual(len(recs), 2)
+        for line in recs:
+            self.assertEqual(json.loads(line.split(": ", 1)[1])["proof"], sa.PROOF)
+
     def test_a_rule_from_0_5_3_takes_nothing_away(self):
         acl = {}
         legacy = "\n".join(l for l in self.run_main("--device", "event4", acl=acl)[1].splitlines()
@@ -327,7 +367,11 @@ class WriteTest(unittest.TestCase):
         for bad in (None, "1000", ["1000"], [True], [0], [-1], [1000, None]):
             self.assertIsNone(sa.granted_uids({"granted_uids": bad}), bad)
         self.assertIsNone(sa.granted_uids(None))
-        self.assertEqual(sa.granted_uids({"granted_uids": []}), set())
+        self.assertEqual(sa.granted_uids({"granted_uids": [], "proof": sa.PROOF}), set())
+        self.assertEqual(sa.granted_uids({"granted_uids": [1000], "proof": sa.PROOF}), {1000})
+        for proof in (None, "", "snapshot", 1):
+            self.assertIsNone(sa.granted_uids({"granted_uids": [1000], "proof": proof}), proof)
+        self.assertIsNone(sa.granted_uids({"granted_uids": [1000]}))
 
     def test_remove_takes_away_only_what_it_gave(self):
         acl = {}

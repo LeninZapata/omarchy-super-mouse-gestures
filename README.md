@@ -6,7 +6,7 @@ Hold the right mouse button, draw a gesture anywhere on the desktop and let go: 
 that gesture runs. A gesture can belong to one app (Chrome, your terminal) or work everywhere, and
 the app under the pointer wins. A plain right click, without moving, still opens the app's menu.
 
-**Status: v0.5.6.** Gestures in four directions and four diagonals, global and per-app rules,
+**Status: v0.5.7.** Gestures in four directions and four diagonals, global and per-app rules,
 system actions or keyboard shortcuts sent to the window under the pointer, a settings window to
 record gestures by drawing them, keys or a trail on screen while you draw, apps where the right
 button is left alone, and an emergency shortcut that turns everything off.
@@ -158,7 +158,7 @@ rm -rf ~/.config/omarchy/super-mouse-gestures ~/.local/state/omarchy/super-mouse
 seat when the rule is applied; anything else that changes at that moment is not counted as its own),
 so the script only takes away that, whoever runs it:
   access that a user already had, that belongs to another user, or that another rule still grants is
-  left as it was (`--remove` works the same way). A rule written by 0.5.4 or older does not say which
+  left as it was (`--remove` works the same way). A rule written by 0.5.5 or older does not prove which
   user it was, so nothing is taken away for it; what it gave ends at the next reboot. If you plug the
   mouse into another port, run it again too. Without that access, **Detect** says so and shows the command, gestures cannot
   start, and the mouse keeps working as usual.

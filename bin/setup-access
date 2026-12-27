@@ -34,6 +34,10 @@ UID, nunca el de quien ejecuta ahora. Un registro sin UID (0.5.4) no demuestra n
 logind: UNA entrada nueva para el usuario de la sesión activa del puesto del nodo (loginctl), más la
 máscara que conlleva, y nada más. Cualquier otro cambio en el nodo, o un nodo que otra regla ya marcaba
 `uaccess` antes, no se apunta: ese acceso no se quitará nunca desde aquí (se dice).
+
+0.5.7 (sexto reparo): un registro vale solo si se apuntó con esa comprobación. Cada línea `# smg-…` lleva
+`"proof": "logind-exact"`; uno sin ella (0.5.5, que apuntaba todo lo nuevo entre dos lecturas) se trata
+como uno de la 0.5.4: no se hereda al reescribir la regla y no se quita nada por él.
 Los mensajes van en inglés (se leen en la terminal, como los del motor).
 """
 import argparse
@@ -111,12 +115,14 @@ def rule_line(ident: dict) -> str:
 
 
 IDENT_KEYS = ("name", "phys", "uniq", "vendor", "product")
+PROOF = "logind-exact"          # cómo se apuntaron los UID; sin esta marca, el registro no demuestra nada
 
 
 def record(ident: dict, uids) -> str:
     """La línea que dice qué nodo marca la regla y a qué UID le dio acceso."""
     data = {k: ident.get(k, "") for k in IDENT_KEYS}
     data["granted_uids"] = sorted(uids)
+    data["proof"] = PROOF
     return "# smg-device: " + json.dumps(data, ensure_ascii=True, sort_keys=True)
 
 
@@ -130,7 +136,7 @@ def rule_text(idents: list, granted: dict = None, uinput_granted=()) -> str:
         "# Each mouse is matched by name, port, vendor and product, so a twin in another port is not.",
         f"# Remove with: sudo {SELF} --remove",
         "# granted_uids: the users seen receiving access from this rule; only theirs is ever taken away.",
-        "# smg-uinput: " + json.dumps({"granted_uids": sorted(uinput_granted)}),
+        "# smg-uinput: " + json.dumps({"granted_uids": sorted(uinput_granted), "proof": PROOF}),
         UINPUT_RULE,
     ]
     for ident in idents:
@@ -173,9 +179,11 @@ def granted_in_file(path: str):
 
 
 def granted_uids(rec):
-    """Los UID de un registro, o None si no los dice bien (0.5.4 o editado a mano): entonces no se
-    puede demostrar de quién es el ACL y no se quita ninguno."""
-    uids = rec.get("granted_uids") if isinstance(rec, dict) else None
+    """Los UID de un registro, o None si no los dice bien (0.5.4, 0.5.5 sin `proof`, o editado a mano):
+    entonces no se puede demostrar de quién es el ACL, no se hereda y no se quita ninguno."""
+    if not isinstance(rec, dict) or rec.get("proof") != PROOF:
+        return None
+    uids = rec.get("granted_uids")
     if not isinstance(uids, list) or any(type(u) is not int or u <= 0 for u in uids):
         return None
     return set(uids)
@@ -340,7 +348,8 @@ def explain_unrecorded(paths: list) -> None:
 
 def explain_kept(kept: list, unproven: bool) -> None:
     if unproven:
-        print("The previous rule (from 0.5.4 or older) did not record which user it gave access to, so no "
+        print("The previous rule (from 0.5.5 or older) did not record which user it gave access to in a way "
+              "this version can prove, so no "
               "access was taken away for it; whatever it gave ends at the next reboot.")
     for path, uids in kept:
         if uids is None:
